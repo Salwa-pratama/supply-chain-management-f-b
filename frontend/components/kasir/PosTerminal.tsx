@@ -9,10 +9,16 @@ import HistoryModal from "@/components/kasir/HistoryModal";
 import ProductImage from "@/components/kasir/ProductImage";
 import { useProducts } from "@/features/products/hooks/use-products";
 import { useCreateOrder } from "@/features/orders/hooks/use-orders";
+import { useCreatePayment } from "@/features/payment/hooks/use-payment";
+import { getPaymentStatusApi } from "@/features/payment/api/payment-api";
+import { ensureSnap } from "@/features/payment/lib/snap";
+import { apiClient } from "@/lib/api-client";
+import type { SnapResult } from "@/features/payment/types/payment.types";
 
 type CartLine = { id: string | number; qty: number };
 type OrderType = "dine-in" | "takeaway" | "delivery";
 type Method = "cash" | "qris" | "edc";
+type QrisState = "idle" | "creating" | "waiting" | "failed";
 
 type Receipt = {
   no: string;
@@ -33,8 +39,6 @@ const DISCOUNT_RATE = 0.1; // Promo Pagi 10%
 const TAX_RATE = 0.1; // PB1 10%
 const KASIR = "Budi Hartono (Shift Pagi)";
 const OUTLET = "Kopi Kenangan Senopati #04";
-const QRIS_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuCnhKb9Xl1LGtRr2nv8iI74AZbSth3M6mS4vwjmKPtohijA14yOedkIFk2H49ahLemoKkflCUz1wGH5JodhYd9zf1g6GMgPiB7YHrYPcnr5mYY3yCHCqwMN7bXiqNv8cgvSbqsPviQSY998X6D8TfNkSxNIuQoLUY1sB3A2sy0g5MOiZDoRpS6mRTczmgLCjjHrFrVz6ztbJ7afZg5KJ9SAUz3B6kBP5YT_RQSKjBFVRVZ4vGmXl78T"; // TODO: ganti dengan QR dinamis dari API pembayaran
 
 const ORDER_TYPES: { id: OrderType; label: string }[] = [
   { id: "dine-in", label: "Makan di Tempat" },
@@ -91,6 +95,7 @@ function noTrx(seq: number) {
 export default function PosTerminal() {
   const { data: dbProducts } = useProducts();
   const createOrderMutation = useCreateOrder();
+  const createPaymentMutation = useCreatePayment();
 
   const productCatalog: Product[] = useMemo(() => {
     if (dbProducts && dbProducts.length > 0) {
@@ -154,6 +159,8 @@ export default function PosTerminal() {
 
   const [payOpen, setPayOpen] = useState(false);
   const [method, setMethod] = useState<Method>("cash");
+  const [qrisState, setQrisState] = useState<QrisState>("idle");
+  const [qrisMessage, setQrisMessage] = useState<string | null>(null);
   const [cash, setCash] = useState("100000");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -307,8 +314,29 @@ export default function PosTerminal() {
     setPayOpen(true);
   }, [cart.length, showToast]);
 
+  function susunStruk(no: string, metodeLabel: string, dibayar: number, kembali: number): Receipt {
+    return {
+      no,
+      waktu: waktuSekarang(),
+      pelanggan: `${pelangganTampil} (${ORDER_LABEL[orderType]})`,
+      jenis: ORDER_LABEL[orderType],
+      lines: lines.map((l) => ({ name: l.product.name, qty: l.qty, price: l.product.price })),
+      subtotal,
+      discount,
+      tax,
+      total,
+      metode: metodeLabel,
+      dibayar,
+      kembali,
+    };
+  }
+
   function selesaikan() {
-    if (!bisaBayar || createOrderMutation.isPending) return;
+    if (!bisaBayar || createOrderMutation.isPending || createPaymentMutation.isPending) return;
+    if (method === "qris") {
+      void prosesQris();
+      return;
+    }
 
     createOrderMutation.mutate(
       {
@@ -328,20 +356,14 @@ export default function PosTerminal() {
       },
       {
         onSuccess: (order) => {
-          setReceipt({
-            no: order.id ? `#TRX-${order.id.slice(0, 8).toUpperCase()}` : noTrx(seq),
-            waktu: waktuSekarang(),
-            pelanggan: `${pelangganTampil} (${ORDER_LABEL[orderType]})`,
-            jenis: ORDER_LABEL[orderType],
-            lines: lines.map((l) => ({ name: l.product.name, qty: l.qty, price: l.product.price })),
-            subtotal,
-            discount,
-            tax,
-            total,
-            metode: METHOD_LABEL[method],
-            dibayar: method === "cash" ? cashNum : total,
-            kembali: method === "cash" ? kembalian : 0,
-          });
+          setReceipt(
+            susunStruk(
+              order.id ? `#TRX-${order.id.slice(0, 8).toUpperCase()}` : noTrx(seq),
+              METHOD_LABEL[method],
+              method === "cash" ? cashNum : total,
+              method === "cash" ? kembalian : 0
+            )
+          );
           setPayOpen(false);
           showToast("✅ Transaksi lunas! Stok bahan baku otomatis dipotong secara real-time.");
         },
@@ -352,6 +374,144 @@ export default function PosTerminal() {
     );
   }
 
+  /**
+   * Alur QRIS dinamis:
+   * 1) Simpan order berstatus pending
+   * 2) Minta Snap token ke backend Midtrans
+   * 3) Buka popup Snap (QR dinamis)
+   * 4) Poll status sampai settlement/expire, lalu tandai lunas di backend
+   */
+  async function prosesQris() {
+    setQrisState("creating");
+    setQrisMessage("Menyiapkan QRIS dinamis Midtrans...");
+
+    let orderId: string | null = null;
+    try {
+      const order = await createOrderMutation.mutateAsync({
+        orderType,
+        totalAmount: total,
+        discountAmount: discount,
+        taxAmount: tax,
+        paymentMethod: "qris",
+        paidAmount: 0,
+        changeAmount: 0,
+        status: "pending",
+        items: lines.map((l) => ({
+          productId: String(l.product.id),
+          quantity: l.qty,
+          price: l.product.price,
+        })),
+      });
+      orderId = order.id;
+
+      const trx = await createPaymentMutation.mutateAsync({
+        orderId: order.id,
+        grossAmount: total,
+        customerName: pelangganTampil,
+        items: lines.map((l) => ({
+          productId: String(l.product.id),
+          quantity: l.qty,
+          price: l.product.price,
+        })),
+      });
+
+      await ensureSnap(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY);
+      if (!window.snap) {
+        throw new Error("Snap.js belum siap. Coba lagi.");
+      }
+
+      setQrisState("waiting");
+      setQrisMessage("Menunggu pembayaran QRIS...");
+
+      window.snap.pay(trx.token, {
+        onSuccess: (result) => {
+          void tandaiLunasQris(orderId as string, result);
+        },
+        onPending: (result) => {
+          setQrisMessage("Pembayaran pending. Menunggu konfirmasi...");
+          void pantauStatusQris(orderId as string, trx.orderId, result);
+        },
+        onError: () => {
+          setQrisState("failed");
+          setQrisMessage("Pembayaran gagal diproses oleh Midtrans.");
+          showToast("❌ Pembayaran QRIS gagal. Silakan coba lagi.");
+        },
+        onClose: () => {
+          setQrisState((prev) => (prev === "waiting" ? "idle" : prev));
+          setQrisMessage("Popup pembayaran ditutup. Transaksi belum lunas.");
+        },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal membuat QRIS";
+      setQrisState("failed");
+      setQrisMessage(message);
+      showToast(`❌ ${message}`);
+      if (orderId) {
+        createOrderMutation.reset();
+      }
+    }
+  }
+
+  async function pantauStatusQris(
+    localOrderId: string,
+    midtransOrderId: string,
+    result: SnapResult
+  ) {
+    const finalGagal = ["deny", "cancel", "expire"];
+    for (let i = 0; i < 80; i++) {
+      try {
+        const status = await getPaymentStatusApi(midtransOrderId);
+        if (status.transactionStatus === "settlement" || status.transactionStatus === "capture") {
+          await tandaiLunasQris(localOrderId, {
+            ...result,
+            transaction_status: status.transactionStatus,
+          });
+          return;
+        }
+        if (finalGagal.includes(status.transactionStatus)) {
+          setQrisState("failed");
+          setQrisMessage("Pembayaran kedaluwarsa atau dibatalkan.");
+          return;
+        }
+      } catch {
+        // abaikan error sementara lalu lanjut polling
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    setQrisMessage("Waktu pemantauan habis. Cek status transaksi di menu Riwayat.");
+  }
+
+  async function tandaiLunasQris(localOrderId: string, result: SnapResult) {
+    try {
+      await apiClient(`/orders/${localOrderId}/payment-success`, {
+        method: "POST",
+        body: JSON.stringify({
+          midtransTransactionId: result.transaction_id,
+          midtransOrderId: result.order_id,
+          paymentMethod: result.payment_type || "qris",
+          paidAmount: total,
+        }),
+      });
+      setReceipt(
+        susunStruk(
+          `#TRX-${localOrderId.slice(0, 8).toUpperCase()}`,
+          "QRIS Dinamis (Midtrans)",
+          total,
+          0
+        )
+      );
+      setPayOpen(false);
+      setQrisState("idle");
+      setQrisMessage(null);
+      showToast("✅ Pembayaran QRIS lunas! Stok bahan baku otomatis dipotong.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal menyimpan status lunas";
+      setQrisState("failed");
+      setQrisMessage(message);
+      showToast(`❌ Pembayaran diterima, tetapi gagal update pesanan: ${message}`);
+    }
+  }
+
   function transaksiBaru() {
     setReceipt(null);
     setCart([]);
@@ -360,6 +520,8 @@ export default function PosTerminal() {
     setMethod("cash");
     setCustomer("");
     setWa("");
+    setQrisState("idle");
+    setQrisMessage(null);
   }
 
   function cetak() {
@@ -846,7 +1008,11 @@ export default function PosTerminal() {
                       key={m.id}
                       type="button"
                       aria-pressed={method === m.id}
-                      onClick={() => setMethod(m.id)}
+                      onClick={() => {
+                        setMethod(m.id);
+                        setQrisState("idle");
+                        setQrisMessage(null);
+                      }}
                       className={method === m.id ? S.payMethodActive : S.payMethodIdle}
                     >
                       <span
@@ -916,20 +1082,59 @@ export default function PosTerminal() {
 
               {method === "qris" && (
                 <div className="text-center space-y-3 p-4 bg-[#F5F8F6] rounded-2xl border border-outline-variant/35">
-                  <div className="w-40 h-40 bg-surface-container-lowest mx-auto p-2 rounded-xl border border-outline-variant/40 flex items-center justify-center">
-                    <ProductImage
-                      src={QRIS_IMG}
-                      alt="Kode QRIS dinamis"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <p className="font-body-sm text-[12px] text-tertiary">
-                    Pindai dengan GoPay, OVO, Dana, BCA, atau Livin&apos; Mandiri
-                  </p>
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-primary text-[11px] font-bold">
-                    <span className="w-2 h-2 rounded-full bg-primary animate-ping" /> Menunggu sinyal
-                    pembayaran...
-                  </div>
+                  {qrisState === "creating" || qrisState === "waiting" ? (
+                    <>
+                      <div className="w-40 h-40 bg-surface-container-lowest mx-auto p-2 rounded-xl border border-outline-variant/40 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-[56px] text-primary animate-pulse">
+                          qr_code_2
+                        </span>
+                      </div>
+                      <p className="font-body-sm text-[12px] text-tertiary">
+                        {qrisMessage ?? "Menyiapkan QRIS dinamis..."}
+                      </p>
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-primary text-[11px] font-bold">
+                        <span className="w-2 h-2 rounded-full bg-primary animate-ping" /> Menunggu
+                        pembayaran...
+                      </div>
+                    </>
+                  ) : qrisState === "failed" ? (
+                    <>
+                      <div className="w-40 h-40 bg-[#FDF2F2] mx-auto p-2 rounded-xl border border-[#B54747]/30 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-[56px] text-[#B54747]">
+                          error
+                        </span>
+                      </div>
+                      <p className="font-body-sm text-[12px] text-[#B54747]">
+                        {qrisMessage ?? "Pembayaran QRIS gagal."}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQrisState("idle");
+                          setQrisMessage(null);
+                        }}
+                        className="text-[12px] font-bold text-primary underline"
+                      >
+                        Coba lagi
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-40 h-40 bg-surface-container-lowest mx-auto p-2 rounded-xl border border-outline-variant/40 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-[56px] text-tertiary">
+                          qr_code_2
+                        </span>
+                      </div>
+                      <p className="font-body-sm text-[12px] text-tertiary">
+                        QRIS dinamis Midtrans akan ditampilkan saat transaksi diselesaikan.
+                        Mendukung GoPay, OVO, Dana, ShopeePay, BCA, dan Livin&apos; Mandiri.
+                      </p>
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-primary text-[11px] font-bold">
+                        <span className="material-symbols-outlined text-[14px]">verified_user</span>
+                        Diproses aman oleh Midtrans
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -954,17 +1159,39 @@ export default function PosTerminal() {
               </button>
               <button
                 type="button"
-                disabled={!bisaBayar || createOrderMutation.isPending}
+                disabled={
+                  !bisaBayar ||
+                  createOrderMutation.isPending ||
+                  createPaymentMutation.isPending ||
+                  qrisState === "creating" ||
+                  qrisState === "waiting"
+                }
                 onClick={selesaikan}
                 className={`h-11 px-6 rounded-xl bg-primary-container hover:bg-[#0D6038] text-on-primary font-headline-sm text-headline-sm font-bold flex items-center gap-2 shadow-md shadow-primary-container/20 ${
-                  bisaBayar && !createOrderMutation.isPending ? "" : "opacity-50 cursor-not-allowed"
+                  bisaBayar &&
+                  !createOrderMutation.isPending &&
+                  !createPaymentMutation.isPending &&
+                  qrisState !== "creating" &&
+                  qrisState !== "waiting"
+                    ? ""
+                    : "opacity-50 cursor-not-allowed"
                 }`}
               >
                 <span className="material-symbols-outlined text-[20px]">
-                  {createOrderMutation.isPending ? "hourglass_top" : "check_circle"}
+                  {qrisState === "waiting"
+                    ? "qr_code_scanner"
+                    : createOrderMutation.isPending || createPaymentMutation.isPending
+                      ? "hourglass_top"
+                      : "check_circle"}
                 </span>
                 <span>
-                  {createOrderMutation.isPending ? "Menyimpan Transaksi..." : "Selesaikan Transaksi (LUNAS)"}
+                  {qrisState === "waiting"
+                    ? "Menunggu Pembayaran QRIS..."
+                    : createOrderMutation.isPending || createPaymentMutation.isPending
+                      ? "Memproses Pembayaran..."
+                      : method === "qris"
+                        ? "Bayar dengan QRIS (Midtrans)"
+                        : "Selesaikan Transaksi (LUNAS)"}
                 </span>
               </button>
             </div>

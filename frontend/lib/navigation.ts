@@ -76,6 +76,7 @@ export const DASHBOARD_NAV_CONFIG: Record<DashboardRole, DashboardConfig> = {
           { label: "Dashboard Bisnis", href: "/pemilik/dashboard", icon: "dashboard" },
           { label: "Katalog Produk", href: "/pemilik/produk", icon: "restaurant_menu" },
           { label: "Stok & Inventaris", href: "/pemilik/inventaris", icon: "inventory_2", badge: "3 Kritis" },
+          { label: "Prediksi Stok (ML)", href: "/pemilik/prediksi-stok", icon: "auto_graph", badge: "AI" },
           { label: "Pemasok & Mitra", href: "/pemilik/pemasok", icon: "local_shipping" },
           { label: "Pembelian Bahan", href: "/pemilik/pembelian", icon: "shopping_bag" },
           { label: "Kitchen & Produksi", href: "/pemilik/produksi", icon: "blender" },
