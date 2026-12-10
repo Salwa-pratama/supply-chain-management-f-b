@@ -7,8 +7,8 @@ import {
   isRouteAllowedForRole,
 } from "./features/auth/utils/role-routes";
 
-// Nonaktifkan sementara middleware guard untuk tahap fiksasi desain antarmuka
-const BYPASS_AUTH_MIDDLEWARE = true;
+// Middleware guard aktif
+const BYPASS_AUTH_MIDDLEWARE = false;
 
 export function middleware(request: NextRequest) {
   if (BYPASS_AUTH_MIDDLEWARE) {
