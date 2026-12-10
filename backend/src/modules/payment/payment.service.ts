@@ -84,10 +84,16 @@ export class PaymentService implements OnModuleInit {
     // (yang hanya mengirim order_id) bisa memetakan kembali ke Order di DB.
     const orderId = dto.orderId;
 
+    // Hitung gross_amount dari item_details agar selalu cocok (Midtrans validasi strict)
+    const calculatedGrossAmount = dto.items?.reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0
+    ) ?? dto.grossAmount;
+
     const snapPayload = {
       transaction_details: {
         order_id: orderId,
-        gross_amount: dto.grossAmount,
+        gross_amount: calculatedGrossAmount,
       },
       customer_details: {
         first_name: dto.customerName?.split(" ")[0] || "Customer",
