@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
 import { HttpModule } from "@nestjs/axios";
 import { PaymentService } from "./payment.service";
 import { PaymentController } from "./payment.controller";
@@ -10,7 +10,7 @@ import { OrdersModule } from "../orders/orders.module";
       timeout: 30000,
       maxRedirects: 5,
     }),
-    OrdersModule,
+    forwardRef(() => OrdersModule),
   ],
   controllers: [PaymentController],
   providers: [PaymentService],

@@ -15,16 +15,37 @@ import { OrdersService } from "./orders.service";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import { UpdateOrderStatusDto } from "./dto/update-order-status.dto";
 
+import {
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from "class-validator";
+
 export class PaymentSuccessDto {
+  @IsString()
   midtransTransactionId!: string;
+
+  @IsString()
   midtransOrderId!: string;
+
+  @IsString()
   paymentMethod!: string;
+
+  @IsNumber()
+  @Min(0)
   paidAmount!: number;
 }
 
 export class PaymentFailureDto {
+  @IsString()
   midtransTransactionId!: string;
+
+  @IsString()
   midtransOrderId!: string;
+
+  @IsOptional()
+  @IsString()
   failureReason?: string;
 }
 

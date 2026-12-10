@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  forwardRef,
+  Inject,
   Injectable,
   Logger,
   OnModuleInit,
@@ -24,6 +26,7 @@ export class PaymentService implements OnModuleInit {
 
   constructor(
     private readonly configService: ConfigService,
+    @Inject(forwardRef(() => OrdersService))
     private readonly ordersService: OrdersService
   ) {
     this.isProduction = this.configService.get<string>("NODE_ENV") === "production";
@@ -112,11 +115,22 @@ export class PaymentService implements OnModuleInit {
 
     try {
       const response = await this.httpClient.post("/v2/token", snapPayload);
-      
+
+      // Midtrans membalas HTTP 200 walau kredensial salah; cek status_code/body.
+      const token = response.data?.token;
+      const redirectUrl = response.data?.redirect_url;
+      if (!token) {
+        const message =
+          response.data?.status_message ||
+          response.data?.error_messages?.join(", ") ||
+          "Midtrans tidak mengembalikan token pembayaran (cek MIDTRANS_SERVER_KEY).";
+        throw new BadRequestException(message);
+      }
+
       return {
         orderId: orderId,
-        redirectUrl: response.data.redirect_url,
-        token: response.data.token,
+        redirectUrl,
+        token,
       };
     } catch (error) {
       const err = error as any;

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -43,6 +45,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly businessService: BusinessService,
+    @Inject(forwardRef(() => PaymentService))
     private readonly paymentService: PaymentService
   ) {}
 
