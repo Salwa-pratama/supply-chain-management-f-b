@@ -62,7 +62,19 @@ def load_models():
         if os.path.exists(product_path):
             products_df = pd.read_csv(product_path)
         else:
-            products_df = pd.DataFrame()
+            # Fallback: turunkan daftar produk dari data penjualan historis
+            sales_path = os.path.join(config.DATA_DIR, "sample_sales.csv")
+            if os.path.exists(sales_path):
+                sales_df = pd.read_csv(sales_path)
+                grouped = sales_df.groupby("product_id", as_index=False).first()
+                products_df = pd.DataFrame({
+                    "product_id": grouped["product_id"],
+                    "name": grouped["product_name"],
+                    "category": grouped["category"],
+                    "price": grouped["unit_price"],
+                })
+            else:
+                products_df = pd.DataFrame()
     except Exception as e:
         current_app.logger.warning(f"Could not load products: {e}")
         products_df = pd.DataFrame()

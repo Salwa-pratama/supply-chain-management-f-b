@@ -42,9 +42,11 @@ class StockPredictor:
                     if x in self.label_encoders[col].classes_ else -1
                 )
         
-        # Feature engineering
+        # Feature engineering.
+        # Catatan: JANGAN memakai fitur turunan target (mis. demand / stock),
+        # karena saat inference nilai demand belum diketahui (diisi 0) sehingga
+        # model akan selalu memprediksi 0.
         df["stock_ratio"] = df["current_stock"] / (df["min_stock"] + 1)
-        df["demand_per_stock"] = df["demand"] / (df["current_stock"] + 1)
         df["lead_time_reliability"] = df["lead_time_days"] * df["supplier_reliability"]
         
         # Select features
@@ -52,7 +54,7 @@ class StockPredictor:
             "day_of_week", "month", "category", "supplier_id",
             "current_stock", "min_stock", "supplier_reliability",
             "lead_time_days", "days_since_last_order",
-            "stock_ratio", "demand_per_stock", "lead_time_reliability"
+            "stock_ratio", "lead_time_reliability"
         ]
         
         X = df[self.feature_columns].values
