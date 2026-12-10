@@ -3,10 +3,15 @@
 import { useMemo, useState } from "react";
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
 import { usePurchaseOrders, useUpdatePoStatus } from "@/features/purchase-orders/hooks/use-purchase-orders";
-import { useMySupplierCatalog } from "@/features/suppliers/hooks/use-suppliers";
+import { useMySupplierCatalog, useMySupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
 import Link from "next/link";
 
+function generateDeliveryNote() {
+  return `DO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
+}
+
 export default function PemasokDashboardPage() {
+  const { data: profile } = useMySupplierProfile();
   const { data: dbPOs = [], isLoading: loadingPOs } = usePurchaseOrders();
   const { data: catalog = [], isLoading: loadingCatalog } = useMySupplierCatalog();
   const updatePoStatusMutation = useUpdatePoStatus();
@@ -23,12 +28,16 @@ export default function PemasokDashboardPage() {
       {
         id,
         status: newStatus,
-        deliveryNote: newStatus === "shipped" ? `DO-${Date.now().toString().slice(-6)}` : undefined,
-        driverInfo: newStatus === "shipped" ? "Armada Logistik Mitra (B 8821 QC)" : undefined,
+        deliveryNote: newStatus === "shipped" ? generateDeliveryNote() : undefined,
+        driverInfo: newStatus === "shipped" ? "Armada Logistik Mitra" : undefined,
       },
       {
         onSuccess: () => {
-          showToast(`Berhasil mengubah status PO menjadi: ${label}`);
+          showToast(
+            newStatus === "confirmed"
+              ? "PO dikonfirmasi & stok katalog otomatis terpotong!"
+              : `Berhasil mengubah status PO menjadi: ${label}`
+          );
         },
         onError: (err) => {
           showToast(`Gagal: ${err.message}`);
@@ -38,16 +47,16 @@ export default function PemasokDashboardPage() {
   };
 
   const totalPo = dbPOs.length;
-  const waitingConfirm = dbPOs.filter((p) => p.status === "sent").length;
+  const waitingConfirm = dbPOs.filter((p) => p.status === "sent" || p.status === "draft").length;
   const processing = dbPOs.filter((p) => p.status === "confirmed").length;
   const inTransit = dbPOs.filter((p) => p.status === "shipped").length;
   const completed = dbPOs.filter((p) => p.status === "received").length;
   const totalRevenue = dbPOs
-    .filter((p) => p.status === "received" || p.status === "shipped")
+    .filter((p) => p.status === "received")
     .reduce((sum, p) => sum + Number(p.totalAmount), 0);
 
   const activeOrders = useMemo(() => {
-    return dbPOs.filter((p) => p.status !== "received").slice(0, 4);
+    return dbPOs.filter((p) => p.status !== "received" && p.status !== "cancelled").slice(0, 4);
   }, [dbPOs]);
 
   return (
@@ -70,7 +79,7 @@ export default function PemasokDashboardPage() {
               </span>
               <span className="text-tertiary text-xs">•</span>
               <span className="text-body-sm text-tertiary font-body-sm">
-                PT Tani Makmur Sejahtera
+                {profile?.name || "Mitra Pemasok"}
               </span>
             </div>
             <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -370,8 +379,9 @@ export default function PemasokDashboardPage() {
                   </thead>
                   <tbody className="divide-y divide-outline-variant/20 font-body-md text-body-md">
                     {catalog.map((item) => {
-                      const st = Number(item.stock);
-                      const isSafe = st > 20;
+                      const st = Number(item.stockQty ?? item.stock ?? 0);
+                      const isSafe = item.isAvailable && st > 20;
+                      const isOut = !item.isAvailable || st <= 0;
                       return (
                         <tr key={item.id} className="hover:bg-[#F9FBFA] transition-colors">
                           <td className="py-4 px-6 font-bold text-[#172033]">{item.name}</td>
@@ -387,10 +397,14 @@ export default function PemasokDashboardPage() {
                           <td className="py-4 px-6 text-right">
                             <span
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                                isSafe ? "bg-[#E8F3EC] text-primary" : "bg-[#FFF9E6] text-[#B7791F]"
+                                isOut
+                                  ? "bg-[#FDF2F2] text-error"
+                                  : isSafe
+                                  ? "bg-[#E8F3EC] text-primary"
+                                  : "bg-[#FFF9E6] text-[#B7791F]"
                               }`}
                             >
-                              {isSafe ? "Tersedia" : "Menipis"}
+                              {isOut ? "Habis / Nonaktif" : isSafe ? "Tersedia" : "Menipis"}
                             </span>
                           </td>
                         </tr>

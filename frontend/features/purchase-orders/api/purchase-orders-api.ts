@@ -35,3 +35,9 @@ export async function verifyQcAndReceiveApi(
     body: JSON.stringify(payload),
   });
 }
+
+export async function cancelPurchaseOrderApi(id: string): Promise<PurchaseOrderItemData> {
+  return apiClient<PurchaseOrderItemData>(`/purchase-orders/${id}/cancel`, {
+    method: "PATCH",
+  });
+}

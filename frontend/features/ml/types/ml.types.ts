@@ -13,6 +13,10 @@ export interface StockPredictionRow {
   recommended_po_qty: number;
   confidence: number;
   risk_level: RiskLevel | string;
+  preferred_supplier_id?: string | null;
+  preferred_supplier_name?: string | null;
+  avg_daily_usage?: number;
+  days_to_stockout?: number;
 }
 
 export interface SupplierAlertRow {
@@ -50,4 +54,11 @@ export interface MLProduct {
   productName?: string;
   category?: string;
   [key: string]: unknown;
+}
+
+export interface MLTrainResponse {
+  status: string;
+  message?: string;
+  training_time_seconds?: number;
+  metrics?: Record<string, unknown>;
 }

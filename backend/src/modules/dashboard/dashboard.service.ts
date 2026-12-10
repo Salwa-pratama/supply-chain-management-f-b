@@ -18,11 +18,11 @@ export class DashboardService {
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    // 1. Total Penjualan Bulan Ini
+    // 1. Total Penjualan Bulan Ini (paid, preparing, completed)
     const orders = await this.prisma.order.findMany({
       where: {
         businessId,
-        status: "paid",
+        status: { in: ["paid", "preparing", "completed"] },
         createdAt: { gte: startOfMonth },
       },
     });
@@ -86,7 +86,11 @@ export class DashboardService {
 
     const stageKitchen = await this.prisma.orderItem.count({
       where: {
-        order: { businessId, status: "paid", createdAt: { gte: startOfDay } },
+        order: {
+          businessId,
+          status: { in: ["paid", "preparing", "completed"] },
+          createdAt: { gte: startOfDay },
+        },
       },
     });
 
@@ -118,7 +122,7 @@ export class DashboardService {
     const totalUsers = await this.prisma.user.count();
 
     const allOrders = await this.prisma.order.findMany({
-      where: { status: "paid" },
+      where: { status: { in: ["paid", "preparing", "completed"] } },
       select: { totalAmount: true },
     });
 

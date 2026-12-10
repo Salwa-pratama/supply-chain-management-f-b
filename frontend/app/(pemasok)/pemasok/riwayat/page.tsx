@@ -2,11 +2,21 @@
 
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
 import { usePurchaseOrders } from "@/features/purchase-orders/hooks/use-purchase-orders";
+import { useMySupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
 
 export default function PemasokRiwayatPage() {
+  const { data: profile } = useMySupplierProfile();
   const { data: dbPOs = [], isLoading } = usePurchaseOrders();
 
   const completedOrders = dbPOs.filter((po) => po.status === "received");
+  const qcCheckedOrders = dbPOs.filter(
+    (po) => po.qcStatus === "passed" || po.qcStatus === "rejected" || po.qcStatus === "partial"
+  );
+  const qcPassedCount = dbPOs.filter((po) => po.qcStatus === "passed").length;
+  const qcRate =
+    qcCheckedOrders.length > 0
+      ? Math.round((qcPassedCount / qcCheckedOrders.length) * 100)
+      : null;
   const totalOmzet = completedOrders.reduce((sum, po) => sum + Number(po.totalAmount), 0);
 
   return (
@@ -21,7 +31,7 @@ export default function PemasokRiwayatPage() {
               </span>
               <span className="text-tertiary text-xs">•</span>
               <span className="text-body-sm text-tertiary font-body-sm">
-                PT Tani Makmur Sejahtera
+                {profile?.name || "Mitra Pemasok"}
               </span>
             </div>
             <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -56,9 +66,13 @@ export default function PemasokRiwayatPage() {
 
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
             <span className="text-label-md font-label-md text-tertiary">Kepatuhan QC</span>
-            <div className="mt-2 text-headline-lg font-headline-lg text-primary">100%</div>
+            <div className="mt-2 text-headline-lg font-headline-lg text-primary">
+              {qcRate !== null ? `${qcRate}%` : "-"}
+            </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-              Mutu Sangat Baik
+              {qcCheckedOrders.length > 0
+                ? `${qcPassedCount} dari ${qcCheckedOrders.length} Lolos QC`
+                : "Belum Ada Data QC"}
             </span>
           </div>
 
@@ -93,6 +107,7 @@ export default function PemasokRiwayatPage() {
                   {dbPOs.map((po) => {
                     const poNo = `#PO-${po.id.slice(0, 8).toUpperCase()}`;
                     const isPassed = po.qcStatus === "passed";
+                    const isCancelled = po.status === "cancelled";
 
                     return (
                       <tr key={po.id} className="hover:bg-[#F5F8F6]/60 transition-colors">
@@ -108,7 +123,7 @@ export default function PemasokRiwayatPage() {
                         </td>
 
                         <td className="py-4 px-4 font-semibold text-on-surface">
-                          {po.business?.name || "BAPER Central Hub"}
+                          {po.business?.name || "Outlet Mitra"}
                         </td>
 
                         <td className="py-4 px-4 text-xs text-tertiary">
@@ -130,6 +145,8 @@ export default function PemasokRiwayatPage() {
                                 ? "bg-[#EFF6FF] text-[#1D4ED8]"
                                 : po.status === "confirmed"
                                 ? "bg-[#FFF9E6] text-[#B7791F]"
+                                : isCancelled
+                                ? "bg-[#FDF2F2] text-error"
                                 : "bg-[#F5F8F6] text-tertiary"
                             }`}
                           >
@@ -139,6 +156,8 @@ export default function PemasokRiwayatPage() {
                               ? "Dalam Pengiriman"
                               : po.status === "confirmed"
                               ? "Dikonfirmasi"
+                              : isCancelled
+                              ? "Dibatalkan"
                               : "Baru"}
                           </span>
                         </td>
@@ -148,12 +167,18 @@ export default function PemasokRiwayatPage() {
                             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                               isPassed
                                 ? "bg-[#E8F3EC] text-primary"
-                                : po.qcStatus === "failed"
+                                : po.qcStatus === "rejected"
                                 ? "bg-[#FDF2F2] text-error"
                                 : "bg-[#FFF9E6] text-[#B7791F]"
                             }`}
                           >
-                            {isPassed ? "Lolos QC" : po.qcStatus === "failed" ? "Gagal QC" : "Menunggu QC"}
+                            {isPassed
+                              ? "Lolos QC"
+                              : po.qcStatus === "rejected"
+                              ? "Ditolak QC"
+                              : isCancelled
+                              ? "-"
+                              : "Menunggu QC"}
                           </span>
                         </td>
                       </tr>

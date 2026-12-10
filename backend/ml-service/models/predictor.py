@@ -24,6 +24,7 @@ class StockPredictor:
         self.label_encoders = {}
         self.feature_columns = []
         self.is_trained = False
+        self.metrics = {}
         
     def prepare_features(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
         """Prepare features for training/prediction."""
@@ -34,12 +35,13 @@ class StockPredictor:
         for col in categorical_cols:
             if col not in self.label_encoders:
                 self.label_encoders[col] = LabelEncoder()
-                df[col] = self.label_encoders[col].fit_transform(df[col].astype(str))
+                df[col] = self.label_encoders[col].fit_transform(df[col].fillna("").astype(str))
             else:
                 # Handle unseen categories
-                df[col] = df[col].apply(
-                    lambda x: self.label_encoders[col].transform([x])[0] 
-                    if x in self.label_encoders[col].classes_ else -1
+                known_classes = set(self.label_encoders[col].classes_)
+                df[col] = df[col].fillna("").astype(str).apply(
+                    lambda x: self.label_encoders[col].transform([x])[0]
+                    if x in known_classes else -1
                 )
         
         # Feature engineering.
@@ -103,6 +105,7 @@ class StockPredictor:
             "n_samples": len(df),
             "feature_importance": dict(zip(self.feature_columns, self.model.feature_importances_.tolist()))
         }
+        self.metrics = metrics
         
         print(f"Training complete - MAE: {mae:.2f}, RMSE: {np.sqrt(mse):.2f}, R2: {r2:.3f}")
         return metrics
@@ -116,6 +119,22 @@ class StockPredictor:
         X_scaled = self.scaler.transform(X)
         predictions = self.model.predict(X_scaled)
         return np.maximum(predictions, 0)  # Ensure non-negative predictions
+
+    def predict_with_confidence(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Predict daily demand alongside per-sample confidence score from tree ensemble variance."""
+        if not self.is_trained or self.model is None:
+            raise ValueError("Model not trained yet. Call train() first.")
+
+        X, _ = self.prepare_features(df)
+        X_scaled = self.scaler.transform(X)
+        mean_pred = np.maximum(self.model.predict(X_scaled), 0)
+
+        # Hitung konsistensi prediksi antar pohon di Random Forest
+        tree_preds = np.array([est.predict(X_scaled) for est in self.model.estimators_])
+        std_pred = np.std(tree_preds, axis=0)
+        cv = std_pred / np.maximum(mean_pred, 1.0)
+        confidences = np.clip(0.94 * (1.0 - 0.45 * np.minimum(cv, 1.0)), 0.62, 0.95)
+        return mean_pred, np.round(confidences, 2)
     
     def save(self, path: str = None):
         """Save model to disk."""
@@ -128,7 +147,8 @@ class StockPredictor:
             "scaler": self.scaler,
             "label_encoders": self.label_encoders,
             "feature_columns": self.feature_columns,
-            "is_trained": self.is_trained
+            "is_trained": self.is_trained,
+            "metrics": self.metrics,
         }
         joblib.dump(model_data, path)
         print(f"Model saved to {path}")
@@ -147,6 +167,7 @@ class StockPredictor:
         self.label_encoders = model_data["label_encoders"]
         self.feature_columns = model_data["feature_columns"]
         self.is_trained = model_data["is_trained"]
+        self.metrics = model_data.get("metrics", {})
         print(f"Model loaded from {path}")
 
 
@@ -159,6 +180,7 @@ class SupplierAlertModel:
         self.label_encoders = {}
         self.feature_columns = []
         self.is_trained = False
+        self.metrics = {}
     
     def prepare_features(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
         """Prepare features for supplier alert prediction."""
@@ -169,11 +191,12 @@ class SupplierAlertModel:
         for col in categorical_cols:
             if col not in self.label_encoders:
                 self.label_encoders[col] = LabelEncoder()
-                df[col] = self.label_encoders[col].fit_transform(df[col].astype(str))
+                df[col] = self.label_encoders[col].fit_transform(df[col].fillna("").astype(str))
             else:
-                df[col] = df[col].apply(
-                    lambda x: self.label_encoders[col].transform([x])[0] 
-                    if x in self.label_encoders[col].classes_ else -1
+                known_classes = set(self.label_encoders[col].classes_)
+                df[col] = df[col].fillna("").astype(str).apply(
+                    lambda x: self.label_encoders[col].transform([x])[0]
+                    if x in known_classes else -1
                 )
         
         # Feature engineering for supplier alerts
@@ -283,13 +306,15 @@ class SupplierAlertModel:
         print(f"Supplier alert model loaded from {path}")
 
 
-def train_models():
+def train_models(n_samples: Optional[int] = None):
     """Train both models using generated data."""
     from data.generator import generate_dummy_sales_data, generate_supplier_stock_data
     import pandas as pd
     
     print("Loading training data...")
     sales_df = generate_dummy_sales_data()
+    if n_samples and n_samples > 0 and len(sales_df) > n_samples:
+        sales_df = sales_df.sample(n=n_samples, random_state=42)
     supplier_df = generate_supplier_stock_data()
     
     # Convert sales data to format expected by models

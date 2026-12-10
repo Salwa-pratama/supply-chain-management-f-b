@@ -189,7 +189,7 @@ export default function GudangInventarisPage() {
                       </td>
 
                       <td className="py-4 px-4 text-xs font-medium text-on-surface">
-                        {item.preferredSupplier?.name || "PT Tani Makmur Sejahtera"}
+                        {item.preferredSupplier?.name || "Belum ditetapkan"}
                       </td>
 
                       <td className="py-4 px-4">

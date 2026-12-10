@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
-import { CreateSupplierItemDto } from "./dto/create-supplier-item.dto";
+import { CreateSupplierItemDto, UpdateSupplierItemDto } from "./dto/create-supplier-item.dto";
 
 @Injectable()
 export class SuppliersService {
@@ -76,16 +76,71 @@ export class SuppliersService {
 
   async addSupplierItem(dto: CreateSupplierItemDto, userId: string) {
     const supplier = await this.getMySupplierProfile(userId);
+    const stockQty = dto.stockQty ?? dto.stock ?? 0;
 
     return this.prisma.supplierItem.create({
       data: {
         supplierId: supplier.id,
-        name: dto.name,
-        unit: dto.unit,
+        name: dto.name.trim(),
+        unit: dto.unit.trim(),
         price: dto.price,
-        stockQty: dto.stockQty || 0,
-        isAvailable: dto.isAvailable ?? true,
+        stockQty,
+        isAvailable: dto.isAvailable ?? stockQty > 0,
       },
+    });
+  }
+
+  async updateSupplierItem(itemId: string, dto: UpdateSupplierItemDto, userId: string) {
+    const supplier = await this.getMySupplierProfile(userId);
+
+    const existing = await this.prisma.supplierItem.findFirst({
+      where: { id: itemId, supplierId: supplier.id },
+    });
+
+    if (!existing) {
+      throw new NotFoundException("Item katalog tidak ditemukan pada pemasok ini.");
+    }
+
+    const nextStock =
+      dto.stockQty !== undefined
+        ? dto.stockQty
+        : dto.stock !== undefined
+          ? dto.stock
+          : Number(existing.stockQty ?? 0);
+
+    return this.prisma.supplierItem.update({
+      where: { id: existing.id },
+      data: {
+        name: dto.name !== undefined ? dto.name.trim() : existing.name,
+        unit: dto.unit !== undefined ? dto.unit.trim() : existing.unit,
+        price: dto.price !== undefined ? dto.price : existing.price,
+        stockQty: nextStock,
+        isAvailable: dto.isAvailable !== undefined ? dto.isAvailable : existing.isAvailable,
+      },
+    });
+  }
+
+  async deleteSupplierItem(itemId: string, userId: string) {
+    const supplier = await this.getMySupplierProfile(userId);
+
+    const existing = await this.prisma.supplierItem.findFirst({
+      where: { id: itemId, supplierId: supplier.id },
+      include: { _count: { select: { purchaseOrderItems: true } } },
+    });
+
+    if (!existing) {
+      throw new NotFoundException("Item katalog tidak ditemukan pada pemasok ini.");
+    }
+
+    if (existing._count.purchaseOrderItems > 0) {
+      return this.prisma.supplierItem.update({
+        where: { id: existing.id },
+        data: { isAvailable: false },
+      });
+    }
+
+    return this.prisma.supplierItem.delete({
+      where: { id: existing.id },
     });
   }
 

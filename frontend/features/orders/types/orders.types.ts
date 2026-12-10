@@ -70,6 +70,7 @@ export interface KasirTodayStats {
   totalSales: number;
   transactionCount: number;
   avgTicket: number;
+  pendingOrders?: number;
   paymentSplit: {
     qris: number;
     cash: number;

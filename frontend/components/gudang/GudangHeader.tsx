@@ -1,4 +1,20 @@
+"use client";
+
+import Link from "next/link";
+import { useMyBusiness } from "@/features/business/hooks/use-business";
+import { useActiveUserProfile } from "@/features/auth/hooks/use-auth-user";
+
 export default function GudangHeader({ onQuickPO }: { onQuickPO: () => void }) {
+  const activeUser = useActiveUserProfile();
+  const { data: business } = useMyBusiness();
+
+  const branchName =
+    business?.assignedBranch?.name ||
+    activeUser?.businessMembers?.find((m) => m.branch)?.branch?.name ||
+    business?.branches?.find((b) => b.isMain)?.name ||
+    business?.name ||
+    "Gudang Utama";
+
   return (
     <header className="sticky top-0 right-0 w-full px-6 h-16 flex items-center justify-between z-30 bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
       {/* Search and Navigation Links */}
@@ -14,36 +30,28 @@ export default function GudangHeader({ onQuickPO }: { onQuickPO: () => void }) {
           />
         </div>
         <div className="hidden lg:flex items-center gap-4 text-label-lg font-label-lg">
-          <a className="text-on-surface-variant hover:text-on-surface transition-colors" href="#">
-            Semua Cabang
-          </a>
-          <a className="text-on-surface-variant hover:text-on-surface transition-colors" href="#">
-            Rekap Harian
-          </a>
-          <a className="text-primary font-semibold border-b-2 border-primary pb-1" href="#">
+          <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/gudang/distribusi">
+            Distribusi Cabang
+          </Link>
+          <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/gudang/laporan">
+            Rekap Mutasi
+          </Link>
+          <Link className="text-primary font-semibold border-b-2 border-primary pb-1" href="/gudang/inventaris">
             Status Stok
-          </a>
+          </Link>
         </div>
       </div>
       {/* Trailing Actions */}
       <div className="flex items-center gap-3">
         {/* Store Switcher */}
-        <button className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#94B9A9]/60 hover:bg-[#E8F3EC] text-body-sm font-label-md transition-colors">
+        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#94B9A9]/60 bg-white text-body-sm font-label-md">
           <span className="material-symbols-outlined text-[16px] text-primary">storefront</span>
-          <span className="font-medium text-on-surface">Senopati #04</span>
-          <span className="material-symbols-outlined text-[14px] text-tertiary">expand_more</span>
-        </button>
-        {/* Notification Icon Button */}
-        <button
-          className="relative p-2 rounded-xl text-tertiary hover:bg-surface-container-low transition-colors"
-          title="Notifikasi Stok & PO"
-        >
-          <span className="material-symbols-outlined text-[20px]">notifications</span>
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error ring-2 ring-white" />
-        </button>
+          <span className="font-medium text-on-surface truncate max-w-[200px]">{branchName}</span>
+        </div>
         {/* Primary Action CTA */}
         <button
-          className="bg-primary-container hover:bg-[#0D6038] text-white px-4 py-2 rounded-xl text-label-md font-label-md font-semibold flex items-center gap-1.5 shadow-sm active:scale-[0.98] transition-all"
+          type="button"
+          className="bg-primary-container hover:bg-[#0D6038] text-white px-4 py-2 rounded-xl text-label-md font-label-md font-semibold flex items-center gap-1.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
           onClick={onQuickPO}
         >
           <span className="material-symbols-outlined text-[18px]">add_shopping_cart</span>

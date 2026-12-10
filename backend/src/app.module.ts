@@ -16,6 +16,7 @@ import { ProductionModule } from './modules/production/production.module';
 import { DistributionModule } from './modules/distribution/distribution.module';
 import { MlModule } from './modules/ml/ml.module';
 import { PaymentModule } from './modules/payment/payment.module';
+import { KasirSettingsModule } from './modules/kasir-settings/kasir-settings.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { PaymentModule } from './modules/payment/payment.module';
     DistributionModule,
     MlModule,
     PaymentModule,
+    KasirSettingsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

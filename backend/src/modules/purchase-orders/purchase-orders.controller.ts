@@ -37,8 +37,12 @@ export class PurchaseOrdersController {
 
   @Get(":id")
   @ApiOperation({ summary: "Ambil detail spesifik Purchase Order" })
-  async findOne(@Param("id") id: string) {
-    const data = await this.poService.findOne(id);
+  async findOne(
+    @Param("id") id: string,
+    @CurrentUser("id") userId: string,
+    @CurrentUser("role") role: string
+  ) {
+    const data = await this.poService.findOne(id, userId, role);
     return ServiceResponse.success("Detail Purchase Order berhasil dimuat", data);
   }
 
@@ -56,10 +60,22 @@ export class PurchaseOrdersController {
   @ApiOperation({ summary: "Pemasok mengonfirmasi atau mengirim PO" })
   async updateStatusBySupplier(
     @Param("id") id: string,
-    @Body() dto: UpdatePoStatusDto
+    @Body() dto: UpdatePoStatusDto,
+    @CurrentUser("id") userId: string,
+    @CurrentUser("role") role: string
   ) {
-    const data = await this.poService.updateStatusBySupplier(id, dto);
+    const data = await this.poService.updateStatusBySupplier(id, dto, userId, role);
     return ServiceResponse.success("Status PO berhasil diperbarui oleh pemasok", data);
+  }
+
+  @Patch(":id/cancel")
+  @ApiOperation({ summary: "Pemilik atau gudang membatalkan PO sebelum dikirim/diterima" })
+  async cancelByBuyer(
+    @Param("id") id: string,
+    @CurrentUser("id") userId: string
+  ) {
+    const data = await this.poService.cancelByBuyer(id, userId);
+    return ServiceResponse.success("Purchase Order berhasil dibatalkan", data);
   }
 
   @Post(":id/qc-receive")

@@ -1,30 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
 import { useMySupplierProfile, useUpdateSupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
 
 export default function PemasokPengaturanPage() {
-  const { data: profile, isLoading } = useMySupplierProfile();
+  const { data: profile } = useMySupplierProfile();
   const updateProfileMutation = useUpdateSupplierProfile();
 
   const [activeTab, setActiveTab] = useState(0);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [category, setCategory] = useState("");
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
+  const [addressDraft, setAddressDraft] = useState<string | null>(null);
+  const [categoryDraft, setCategoryDraft] = useState<string | null>(null);
   const [bankName, setBankName] = useState("mandiri");
   const [bankAccount, setBankAccount] = useState("127-00-1099281-4");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (profile) {
-      setName(profile.name || "");
-      setPhone(profile.phone || "");
-      setAddress(profile.address || "");
-      setCategory(profile.category || "Distributor Bahan Baku F&B");
-    }
-  }, [profile]);
+  const name = nameDraft ?? profile?.name ?? "";
+  const phone = phoneDraft ?? profile?.phone ?? "";
+  const address = addressDraft ?? profile?.address ?? "";
+  const category = categoryDraft ?? profile?.category ?? "Distributor Bahan Baku F&B";
+  const setName = (v: string) => setNameDraft(v);
+  const setPhone = (v: string) => setPhoneDraft(v);
+  const setAddress = (v: string) => setAddressDraft(v);
+  const setCategory = (v: string) => setCategoryDraft(v);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -88,12 +88,10 @@ export default function PemasokPengaturanPage() {
             <button
               type="button"
               onClick={() => {
-                if (profile) {
-                  setName(profile.name || "");
-                  setPhone(profile.phone || "");
-                  setAddress(profile.address || "");
-                  setCategory(profile.category || "");
-                }
+                setNameDraft(null);
+                setPhoneDraft(null);
+                setAddressDraft(null);
+                setCategoryDraft(null);
                 showToast("Formulir telah di-reset ke nilai tersimpan.");
               }}
               className="h-11 px-4 rounded-xl border border-outline-variant/50 bg-white text-tertiary hover:bg-[#F5F8F6] font-label-lg text-label-lg transition-all cursor-pointer"

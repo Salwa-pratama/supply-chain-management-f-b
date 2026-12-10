@@ -14,6 +14,7 @@ export default function KpiCards() {
   const avgVal = stats ? stats.avgTicket : 0;
   const qris = stats ? stats.paymentSplit.qris : 0;
   const cash = stats ? stats.paymentSplit.cash : 0;
+  const pendingCount = stats?.pendingOrders ?? 0;
 
   return (
     <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -67,11 +68,17 @@ export default function KpiCards() {
             Pesanan Pending / Antrean
           </span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="font-headline-lg text-headline-lg font-bold text-[#D99A25]">0</span>
+            <span className="font-headline-lg text-headline-lg font-bold text-[#D99A25]">
+              {pendingCount}
+            </span>
             <span className="font-label-sm text-label-sm text-tertiary">Antrean</span>
           </div>
           <div className="flex items-center gap-1.5 mt-2">
-            <span className="font-body-sm text-[11px] text-tertiary">Semua pesanan shift ini selesai</span>
+            <span className="font-body-sm text-[11px] text-tertiary">
+              {pendingCount > 0
+                ? `${pendingCount} pesanan menunggu penyelesaian`
+                : "Semua pesanan shift ini selesai"}
+            </span>
           </div>
         </div>
         <div className="w-11 h-11 rounded-xl bg-[#FFF9E6] border border-[#D99A25]/20 flex items-center justify-center text-[#D99A25]">

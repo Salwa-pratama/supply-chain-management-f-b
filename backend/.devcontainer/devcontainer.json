@@ -6,10 +6,15 @@
   "workspaceFolder": "/workspace",
   "remoteUser": "root",
   "shutdownAction": "stopCompose",
-  "forwardPorts": [3001, 3306, 8080],
+  "postStartCommand": "sh -c 'pgrep -f \"ml-service/app.py\" >/dev/null || (cd /workspace/ml-service && FLASK_DEBUG=false nohup /workspace/ml-service/.venv/bin/python /workspace/ml-service/app.py >/tmp/ml-service.log 2>&1 &)'",
+  "forwardPorts": [3001, 5001, 3306, 8080],
   "portsAttributes": {
     "3001": {
       "label": "NestJS Application"
+    },
+    "5001": {
+      "label": "Flask ML Service",
+      "onAutoForward": "silent"
     },
     "3306": {
       "label": "MySQL Database",

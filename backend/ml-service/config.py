@@ -11,7 +11,7 @@ class Config:
     HOST = os.getenv('ML_SERVICE_HOST', '0.0.0.0')
     
     # API Security
-    API_KEY = os.getenv('ML_SERVICE_API_KEY', 'dev-api-key-change-in-production')
+    API_KEY = os.getenv('ML_SERVICE_API_KEY', 'dev-secret-key-change-in-production')
     
     # Model Storage
     MODEL_DIR = os.getenv('ML_MODEL_DIR', './models/saved')

@@ -8,19 +8,21 @@ function rupiah(n: number | string) {
   return "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
 }
 
+const SETTLED_STATUSES = ["paid", "preparing", "completed"];
+
 export default function PemilikKeuanganPage() {
-  const { data: dbOrders = [], isLoading: loadingOrders } = useOrders();
-  const { data: dbPOs = [], isLoading: loadingPOs } = usePurchaseOrders();
+  const { data: dbOrders = [] } = useOrders();
+  const { data: dbPOs = [] } = usePurchaseOrders();
 
   // Financial Computations from Real Database
   const totalRevenue = useMemo(() => {
     return dbOrders
-      .filter((o) => o.status === "completed")
+      .filter((o) => SETTLED_STATUSES.includes(o.status))
       .reduce((acc, o) => acc + Number(o.totalAmount || 0), 0);
   }, [dbOrders]);
 
   const totalTransactions = useMemo(() => {
-    return dbOrders.filter((o) => o.status === "completed").length;
+    return dbOrders.filter((o) => SETTLED_STATUSES.includes(o.status)).length;
   }, [dbOrders]);
 
   const totalPoSpend = useMemo(() => {
@@ -49,7 +51,7 @@ export default function PemilikKeuanganPage() {
 
     const counts: Record<string, { count: number; total: number }> = {};
     dbOrders
-      .filter((o) => o.status === "completed")
+      .filter((o) => SETTLED_STATUSES.includes(o.status))
       .forEach((o) => {
         const m = o.paymentMethod || "cash";
         if (!counts[m]) counts[m] = { count: 0, total: 0 };

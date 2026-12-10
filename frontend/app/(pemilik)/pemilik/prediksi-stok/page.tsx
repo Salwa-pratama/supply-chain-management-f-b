@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
+  useMLHealth,
   useRegenerateMLData,
   useStockPredictions,
 } from "@/features/ml/hooks/use-ml";
@@ -57,6 +59,11 @@ export default function PrediksiStokPage() {
     isFetching,
   } = useStockPredictions(horizon);
   const regenerate = useRegenerateMLData();
+  const { data: mlHealth } = useMLHealth();
+  const isMlOnline =
+    mlHealth?.status === "healthy" ||
+    (typeof mlHealth?.models_loaded === "object" &&
+      Boolean(mlHealth?.models_loaded?.stock_predictor));
 
   const predictions = data?.predictions ?? [];
   const supplierAlerts = data?.supplier_alerts ?? [];
@@ -66,10 +73,10 @@ export default function PrediksiStokPage() {
     return predictions.filter((p) => p.risk_level === riskFilter);
   }, [predictions, riskFilter]);
 
-  const totalNilaiRekomendasi = useMemo(() => {
-    // Estimasi nilai PO hanya dari qty; harga bahan tidak tersedia di response.
-    return predictions.reduce((sum, p) => sum + p.recommended_po_qty, 0);
-  }, [predictions]);
+  const restockCount = useMemo(
+    () => predictions.filter((p) => p.recommended_po_qty > 0).length,
+    [predictions]
+  );
 
   const criticalCount = predictions.filter(
     (p) => p.risk_level === "critical"
@@ -97,6 +104,20 @@ export default function PrediksiStokPage() {
             <span className="text-tertiary text-xs">•</span>
             <span className="text-body-sm text-tertiary font-body-sm">
               Model Random Forest • Flask ML Service
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                isMlOnline
+                  ? "bg-[#E8F3EC] text-primary"
+                  : "bg-[#FFF7ED] text-[#B45309]"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isMlOnline ? "bg-primary" : "bg-[#B45309]"
+                }`}
+              />
+              {isMlOnline ? "ML Engine Aktif" : "Mode Heuristik"}
             </span>
           </div>
           <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -207,13 +228,13 @@ export default function PrediksiStokPage() {
 
         <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
           <span className="text-label-md font-label-md text-tertiary">
-            Total Rekomendasi PO
+            Perlu Restock (PO)
           </span>
           <div className="mt-2 text-headline-lg font-headline-lg text-primary">
-            {isLoading ? "..." : `${angka(totalNilaiRekomendasi)} unit`}
+            {isLoading ? "..." : `${restockCount} Bahan`}
           </div>
           <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-            Akumulasi seluruh bahan
+            Disarankan pesan ke pemasok
           </span>
         </div>
       </div>
@@ -470,14 +491,22 @@ function PredictionRow({
       {expanded && (
         <tr className="bg-[#F9FBFA]">
           <td colSpan={7} className="px-5 py-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-tertiary font-semibold">
-                  Reorder Point
+                  Reorder Point &amp; Pemakaian
                 </p>
                 <p className="font-headline-sm font-bold text-on-surface">
                   {angka(row.recommended_reorder_point)} {row.unit}
                 </p>
+                {row.avg_daily_usage !== undefined && (
+                  <p className="text-[11px] text-tertiary mt-0.5">
+                    ~{angka(row.avg_daily_usage)} {row.unit}/hari
+                    {row.days_to_stockout !== undefined && row.days_to_stockout < 999
+                      ? ` • Habis dlm ${angka(row.days_to_stockout)} hari`
+                      : ""}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-tertiary font-semibold">
@@ -486,10 +515,15 @@ function PredictionRow({
                 <p className="font-headline-sm font-bold text-on-surface">
                   {Math.round((row.confidence || 0) * 100)}%
                 </p>
+                {row.preferred_supplier_name && (
+                  <p className="text-[11px] text-tertiary mt-0.5">
+                    Pemasok: {row.preferred_supplier_name}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-tertiary font-semibold">
-                  Cakupan Stok vs Rencana PO
+                  Cakupan Stok vs Kebutuhan
                 </p>
                 <div className="h-2.5 bg-surface-container rounded-full mt-2 overflow-hidden">
                   <div
@@ -500,6 +534,19 @@ function PredictionRow({
                 <p className="text-[11px] text-tertiary mt-1">
                   {coverage}% kebutuhan {horizon} hari tercakup stok saat ini.
                 </p>
+              </div>
+              <div className="sm:text-right">
+                {row.recommended_po_qty > 0 && (
+                  <Link
+                    href="/pemilik/pembelian"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-[#0D6038] text-[12px] font-bold shadow-sm transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      add_shopping_cart
+                    </span>
+                    Buat PO Restock
+                  </Link>
+                )}
               </div>
             </div>
           </td>
