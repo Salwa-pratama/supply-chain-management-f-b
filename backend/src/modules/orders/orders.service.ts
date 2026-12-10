@@ -327,13 +327,22 @@ export class OrdersService {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
-    const orders = await this.prisma.order.findMany({
-      where: {
-        businessId,
-        status: "paid",
-        createdAt: { gte: startOfDay },
-      },
-    });
+    const [orders, pendingOrders] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          businessId,
+          status: { in: ["paid", "preparing", "completed"] },
+          createdAt: { gte: startOfDay },
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          businessId,
+          status: { in: ["pending", "preparing"] },
+          createdAt: { gte: startOfDay },
+        },
+      }),
+    ]);
 
     const totalSales = orders.reduce((acc, curr) => acc + Number(curr.totalAmount), 0);
     const transactionCount = orders.length;
@@ -347,6 +356,7 @@ export class OrdersService {
       totalSales,
       transactionCount,
       avgTicket,
+      pendingOrders,
       paymentSplit: {
         qris: qrisCount,
         cash: cashCount,

@@ -3,10 +3,15 @@
 import { useMemo, useState } from "react";
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
 import { usePurchaseOrders, useUpdatePoStatus } from "@/features/purchase-orders/hooks/use-purchase-orders";
+import { useMySupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
 import { PurchaseOrderItemData } from "@/features/purchase-orders/types/purchase-orders.types";
 
 function rupiah(n: number | string) {
   return "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
+}
+
+function generateDeliveryNote() {
+  return `DO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
 }
 
 function waktuRelative(iso: string) {
@@ -23,9 +28,10 @@ function waktuRelative(iso: string) {
 }
 
 export default function PemasokPesananPoPage() {
+  const { data: profile } = useMySupplierProfile();
   const { data: dbPOs = [], isLoading } = usePurchaseOrders();
   const updatePoStatusMutation = useUpdatePoStatus();
-  const [filterTab, setFilterTab] = useState<"all" | "sent" | "confirmed" | "shipped">("all");
+  const [filterTab, setFilterTab] = useState<"all" | "sent" | "confirmed" | "shipped" | "received">("all");
   const [selectedPoModal, setSelectedPoModal] = useState<PurchaseOrderItemData | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -64,12 +70,16 @@ export default function PemasokPesananPoPage() {
       {
         id,
         status: newStatus,
-        deliveryNote: newStatus === "shipped" ? `DO-${Date.now().toString().slice(-6)}` : undefined,
-        driverInfo: newStatus === "shipped" ? "Armada Logistik BAPER (B 4210 SCM)" : undefined,
+        deliveryNote: newStatus === "shipped" ? generateDeliveryNote() : undefined,
+        driverInfo: newStatus === "shipped" ? "Armada Logistik Mitra (B 4210 SCM)" : undefined,
       },
       {
         onSuccess: () => {
-          showToast(`Berhasil mengubah status PO menjadi: ${label}`);
+          showToast(
+            newStatus === "confirmed"
+              ? "PO dikonfirmasi & stok katalog otomatis terpotong/dialokasikan!"
+              : `Berhasil mengubah status PO menjadi: ${label}`
+          );
         },
         onError: (err) => {
           showToast(`Gagal: ${err.message}`);
@@ -95,7 +105,7 @@ export default function PemasokPesananPoPage() {
               </span>
               <span className="text-tertiary text-xs">•</span>
               <span className="text-body-sm text-tertiary font-body-sm">
-                PT Tani Makmur Sejahtera (Pemasok Resmi)
+                {profile?.name || "Mitra Pemasok"} (Pemasok Resmi)
               </span>
             </div>
             <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -159,6 +169,16 @@ export default function PemasokPesananPoPage() {
             }`}
           >
             Dalam Pengiriman ({dbPOs.filter((p) => p.status === "shipped").length})
+          </button>
+          <button
+            onClick={() => setFilterTab("received")}
+            className={`px-4 py-2 rounded-xl text-label-md font-bold transition-colors ${
+              filterTab === "received"
+                ? "bg-primary text-white shadow-sm"
+                : "text-tertiary hover:text-on-surface hover:bg-surface-container-low"
+            }`}
+          >
+            Selesai QC ({dbPOs.filter((p) => p.status === "received").length})
           </button>
         </div>
 
@@ -408,7 +428,7 @@ export default function PemasokPesananPoPage() {
                   <div>
                     Pemasok (Vendor):{" "}
                     <span className="text-on-surface font-sans font-bold block">
-                      {selectedPoModal.supplier?.name || "PT Tani Makmur Sejahtera"}
+                      {selectedPoModal.supplier?.name || profile?.name || "Mitra Pemasok"}
                     </span>
                     <span className="text-[11px] font-sans">{selectedPoModal.supplier?.phone || "+62 811-2345-6789"}</span>
                   </div>

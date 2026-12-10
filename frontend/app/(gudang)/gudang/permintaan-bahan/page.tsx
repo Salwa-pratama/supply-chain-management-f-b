@@ -300,7 +300,7 @@ export default function GudangPermintaanBahanPage() {
                   >
                     {catalog.map((i) => (
                       <option key={i.id} value={i.id}>
-                        {i.name} - Rp {Number(i.price).toLocaleString("id-ID")} / {i.unit} (Stok: {i.stock})
+                        {i.name} - Rp {Number(i.price).toLocaleString("id-ID")} / {i.unit} (Stok: {Number(i.stockQty ?? i.stock ?? 0)} {i.unit})
                       </option>
                     ))}
                   </select>

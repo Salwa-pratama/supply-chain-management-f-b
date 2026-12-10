@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useInventory } from "@/features/inventory/hooks/use-inventory";
+import { useSuppliers } from "@/features/suppliers/hooks/use-suppliers";
 
 export default function PemilikInventarisPage() {
   const { data: dbIngredients = [], isLoading } = useInventory();
+  const { data: suppliers = [] } = useSuppliers();
   const [filterCategory, setFilterCategory] = useState("all");
   const [search, setSearch] = useState("");
 
@@ -87,9 +89,11 @@ export default function PemilikInventarisPage() {
 
         <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
           <span className="text-label-md font-label-md text-tertiary">Mitra Pemasok Terhubung</span>
-          <div className="mt-2 text-headline-lg font-headline-lg text-[#172033]">1 Mitra Aktif</div>
-          <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-            PT Tani Makmur Sejahtera
+          <div className="mt-2 text-headline-lg font-headline-lg text-[#172033]">
+            {suppliers.length} Mitra Aktif
+          </div>
+          <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full truncate max-w-full">
+            {suppliers[0]?.name || "Belum ada mitra"}
           </span>
         </div>
       </div>
@@ -185,7 +189,7 @@ export default function PemilikInventarisPage() {
                       </td>
 
                       <td className="py-4 px-4 text-xs font-medium text-on-surface">
-                        {item.preferredSupplier?.name || "PT Tani Makmur Sejahtera"}
+                        {item.preferredSupplier?.name || "Belum ditetapkan"}
                       </td>
 
                       <td className="py-4 px-4">
@@ -193,10 +197,16 @@ export default function PemilikInventarisPage() {
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
                             item.status === "aman"
                               ? "bg-[#E8F3EC] text-primary border border-primary/20"
+                              : item.status === "menipis"
+                              ? "bg-[#FFF9E6] text-[#B7791F] border border-[#B7791F]/30"
                               : "bg-[#FDF2F2] text-error border border-error/30"
                           }`}
                         >
-                          {item.status === "aman" ? "Stok Aman" : "Stok Menipis"}
+                          {item.status === "aman"
+                            ? "Stok Aman"
+                            : item.status === "menipis"
+                            ? "Stok Menipis"
+                            : "Stok Kritis"}
                         </span>
                       </td>
 

@@ -70,13 +70,13 @@ export default function MonitoringPage() {
             <span className="font-bold text-primary">Pemasok & Pengiriman</span>
           </div>
         </div>
-        {/* Card 2: Stok Gudang Buffer */}
+        {/* Card 2: PO Pengiriman & QC Gudang */}
         <div className="bg-surface-container-lowest p-5 rounded-2xl border border-[#94B9A9]/40 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <div className="flex flex-col">
-              <span className="text-label-md font-label-md text-tertiary">Bahan Baku Gudang</span>
+              <span className="text-label-md font-label-md text-tertiary">PO Menuju Gudang (QC)</span>
               <span className="text-headline-lg font-headline-lg text-on-surface mt-1">
-                {isLoading ? "..." : (pipeline?.stage2_warehouse_qc || 0)} Jenis Bahan
+                {isLoading ? "..." : (pipeline?.stage2_warehouse_qc || 0)} Pengiriman
               </span>
             </div>
             <div className="w-11 h-11 rounded-xl bg-[#E8F3EC] flex items-center justify-center text-primary">
@@ -108,13 +108,13 @@ export default function MonitoringPage() {
             <span className="font-semibold text-on-surface">Kitchen & Barista Senopati</span>
           </div>
         </div>
-        {/* Card 4: Transaksi Pelanggan Selesai */}
+        {/* Card 4: Transaksi Pelanggan Hari Ini */}
         <div className="bg-surface-container-lowest p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <div className="flex flex-col">
-              <span className="text-label-md font-label-md text-tertiary">Transaksi Selesai</span>
+              <span className="text-label-md font-label-md text-tertiary">Transaksi Hari Ini</span>
               <span className="text-headline-lg font-headline-lg text-primary mt-1">
-                {isLoading ? "..." : (pipeline?.stage5_customers || 0)} Pesanan
+                {isLoading ? "..." : (pipeline?.stage4_outlet_pos || 0)} Pesanan
               </span>
             </div>
             <div className="w-11 h-11 rounded-xl bg-secondary-container/70 flex items-center justify-center text-primary">

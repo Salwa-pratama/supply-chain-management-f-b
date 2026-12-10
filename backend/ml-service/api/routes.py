@@ -75,17 +75,33 @@ def load_models():
         if os.path.exists(product_path):
             products_df = pd.read_csv(product_path)
         else:
-            # Fallback: turunkan daftar produk dari data penjualan historis
+            # Fallback: turunkan daftar produk dari data penjualan historis + supplier stock
             sales_path = os.path.join(config.DATA_DIR, "sample_sales.csv")
+            supplier_path = os.path.join(config.DATA_DIR, "supplier_stock.csv")
             if os.path.exists(sales_path):
                 sales_df = pd.read_csv(sales_path)
+                sup_df = pd.read_csv(supplier_path) if os.path.exists(supplier_path) else pd.DataFrame()
                 grouped = sales_df.groupby("product_id", as_index=False).first()
-                products_df = pd.DataFrame({
-                    "product_id": grouped["product_id"],
-                    "name": grouped["product_name"],
-                    "category": grouped["category"],
-                    "price": grouped["unit_price"],
-                })
+                product_rows = []
+                for idx, row in grouped.iterrows():
+                    sup_id = "sup_default"
+                    cur_stock = int(max(10, 80 - (idx * 3) % 60))
+                    min_stock = 20
+                    if not sup_df.empty:
+                        sup_row = sup_df.iloc[idx % len(sup_df)]
+                        sup_id = str(sup_row.get("supplier_id", "sup_default"))
+                        cur_stock = int(sup_row.get("current_stock", cur_stock))
+                        min_stock = int(sup_row.get("min_stock", min_stock))
+                    product_rows.append({
+                        "product_id": row["product_id"],
+                        "name": row["product_name"],
+                        "category": row["category"],
+                        "price": float(row["unit_price"]),
+                        "current_stock": cur_stock,
+                        "min_stock": min_stock,
+                        "supplier_id": sup_id,
+                    })
+                products_df = pd.DataFrame(product_rows)
             else:
                 products_df = pd.DataFrame()
     except Exception as e:
@@ -115,15 +131,60 @@ def get_risk_level(score: float) -> str:
     return "low"
 
 
-def calculate_reorder_point(predicted_demand: int, lead_time: int, safety_factor: float = 1.5) -> int:
-    """Calculate recommended reorder point."""
-    return int(predicted_demand * lead_time * safety_factor)
+def calculate_reorder_point(daily_demand: float, lead_time: int, safety_factor: float = 1.5) -> int:
+    """Calculate recommended reorder point based on daily demand and lead time."""
+    return max(0, int(round(daily_demand * lead_time * safety_factor)))
 
 
-def calculate_order_quantity(predicted_demand: int, current_stock: int, min_stock: int, horizon: int) -> int:
-    """Calculate recommended order quantity."""
-    needed = predicted_demand * horizon + min_stock - current_stock
-    return max(0, int(needed))
+def calculate_order_quantity(daily_demand: float, current_stock: int, min_stock: int, horizon: int) -> int:
+    """Calculate recommended order quantity for the prediction horizon."""
+    needed = daily_demand * horizon + min_stock - current_stock
+    return max(0, int(round(needed)))
+
+
+def build_supplier_alert_details(
+    alert_df: pd.DataFrame,
+    current_stock: int,
+    min_stock: int,
+    supplier_reliability: float,
+    on_time_delivery_rate: float,
+    risk_score: float,
+) -> tuple[float, str, str, str, int | None]:
+    """Compute unified supplier risk score, alert type, action, and days to stockout."""
+    safe_min = max(min_stock, 1)
+    stock_ratio = current_stock / safe_min
+    merged_risk = round(max(float(risk_score), compute_stock_risk(current_stock, min_stock)), 4)
+    risk_level = get_risk_level(merged_risk)
+
+    daily_demand = max(1.0, min_stock * 0.2)
+    if stock_predictor is not None and stock_predictor.is_trained:
+        try:
+            daily_demand = max(0.5, float(stock_predictor.predict(alert_df)[0]))
+        except Exception:
+            pass
+
+    if current_stock <= 0 or stock_ratio < 0.25:
+        alert_type = "stockout_risk"
+        action = "URGENT: Place immediate reorder. Stock critically low."
+        days_to_stockout = 0 if current_stock <= 0 else max(1, int(round(current_stock / daily_demand)))
+    elif stock_ratio <= 1.0:
+        alert_type = "stockout_risk"
+        action = "Place reorder soon. Stock at or below minimum threshold."
+        days_to_stockout = max(1, int(round(current_stock / daily_demand)))
+    elif supplier_reliability < 0.8:
+        alert_type = "reliability_drop"
+        action = "Review supplier performance. Consider backup supplier."
+        days_to_stockout = None
+    elif on_time_delivery_rate < 0.8:
+        alert_type = "delivery_delay"
+        action = "Monitor delivery times. Contact supplier for status."
+        days_to_stockout = None
+    else:
+        alert_type = "low_risk"
+        action = "No immediate action required."
+        days_to_stockout = None
+
+    return merged_risk, risk_level, alert_type, action, days_to_stockout
 
 
 @api_bp.route("/health", methods=["GET"])
@@ -171,23 +232,24 @@ def predict_stock():
     }])
     
     try:
-        predicted_demand = int(stock_predictor.predict(pred_df)[0])
+        daily_preds, confs = stock_predictor.predict_with_confidence(pred_df)
+        daily_demand = float(daily_preds[0])
+        confidence = float(confs[0])
     except Exception as e:
         return jsonify(ErrorResponse(
             error="PredictionError",
             message=f"Failed to make prediction: {str(e)}"
         ).model_dump()), 500
     
+    predicted_demand = max(1, int(round(daily_demand * data.prediction_horizon_days)))
+
     # Calculate risk level based on stock ratio
     risk_score = compute_stock_risk(data.current_stock, data.min_stock)
     risk_level = get_risk_level(risk_score)
     
     # Calculate recommendations
-    reorder_point = calculate_reorder_point(predicted_demand, data.lead_time_days)
-    order_qty = calculate_order_quantity(predicted_demand, data.current_stock, data.min_stock, data.prediction_horizon_days)
-    
-    # Confidence based on model feature importance (simplified)
-    confidence = 0.85 if stock_predictor.is_trained else 0.5
+    reorder_point = calculate_reorder_point(daily_demand, data.lead_time_days)
+    order_qty = calculate_order_quantity(daily_demand, data.current_stock, data.min_stock, data.prediction_horizon_days)
     
     response = StockPredictionResponse(
         product_id=data.product_id,
@@ -241,9 +303,14 @@ def predict_stock_batch():
         }])
         
         try:
-            predicted_demand = int(stock_predictor.predict(pred_df)[0])
+            daily_preds, confs = stock_predictor.predict_with_confidence(pred_df)
+            daily_demand = float(daily_preds[0])
+            confidence = float(confs[0])
         except Exception:
-            predicted_demand = 0
+            daily_demand = max(1.0, float(req.min_stock or 5))
+            confidence = 0.65
+
+        predicted_demand = max(1, int(round(daily_demand * req.prediction_horizon_days)))
         
         risk_score = compute_stock_risk(req.current_stock, req.min_stock)
         risk_level = get_risk_level(risk_score)
@@ -253,14 +320,14 @@ def predict_stock_batch():
         elif risk_level == "critical":
             critical_risk += 1
         
-        reorder_point = calculate_reorder_point(predicted_demand, req.lead_time_days)
-        order_qty = calculate_order_quantity(predicted_demand, req.current_stock, req.min_stock, req.prediction_horizon_days)
+        reorder_point = calculate_reorder_point(daily_demand, req.lead_time_days)
+        order_qty = calculate_order_quantity(daily_demand, req.current_stock, req.min_stock, req.prediction_horizon_days)
         
         predictions.append(StockPredictionResponse(
             product_id=req.product_id,
             predicted_demand=predicted_demand,
             prediction_horizon_days=req.prediction_horizon_days,
-            confidence_score=0.85,
+            confidence_score=confidence,
             recommended_reorder_point=reorder_point,
             recommended_order_quantity=order_qty,
             risk_level=risk_level
@@ -312,37 +379,21 @@ def supplier_alerts():
     }])
     
     try:
-        risk_score = float(supplier_alert_model.predict_risk(alert_df)[0])
+        model_risk_score = float(supplier_alert_model.predict_risk(alert_df)[0])
     except Exception as e:
         return jsonify(ErrorResponse(
             error="PredictionError",
             message=f"Failed to make prediction: {str(e)}"
         ).model_dump()), 500
-    
-    risk_level = get_risk_level(risk_score)
-    
-    # Determine alert type and action
-    stock_ratio = data.current_stock / max(data.min_stock, 1)
-    if stock_ratio < config.CRITICAL_STOCK_THRESHOLD:
-        alert_type = "stockout_risk"
-        action = "URGENT: Place immediate reorder. Stock critically low."
-        days_to_stockout = max(1, int(data.current_stock / max(1, data.current_stock / 7)))
-    elif stock_ratio < config.LOW_STOCK_THRESHOLD:
-        alert_type = "stockout_risk"
-        action = "Place reorder soon. Stock below minimum threshold."
-        days_to_stockout = max(1, int(data.current_stock / max(1, data.current_stock / 7)))
-    elif data.supplier_reliability < 0.8:
-        alert_type = "reliability_drop"
-        action = "Review supplier performance. Consider backup supplier."
-        days_to_stockout = None
-    elif data.on_time_delivery_rate < 0.8:
-        alert_type = "delivery_delay"
-        action = "Monitor delivery times. Contact supplier for status."
-        days_to_stockout = None
-    else:
-        alert_type = "low_risk"
-        action = "No immediate action required."
-        days_to_stockout = None
+
+    risk_score, risk_level, alert_type, action, days_to_stockout = build_supplier_alert_details(
+        alert_df=alert_df,
+        current_stock=data.current_stock,
+        min_stock=data.min_stock,
+        supplier_reliability=data.supplier_reliability,
+        on_time_delivery_rate=data.on_time_delivery_rate,
+        risk_score=model_risk_score,
+    )
     
     response = SupplierAlertResponse(
         supplier_id=data.supplier_id,
@@ -397,34 +448,23 @@ def supplier_alerts_batch():
         }])
         
         try:
-            risk_score = float(supplier_alert_model.predict_risk(alert_df)[0])
+            model_risk_score = float(supplier_alert_model.predict_risk(alert_df)[0])
         except Exception:
-            risk_score = 0.0
-        
-        risk_level = get_risk_level(risk_score)
-        
+            model_risk_score = 0.0
+
+        risk_score, risk_level, alert_type, action, days_to_stockout = build_supplier_alert_details(
+            alert_df=alert_df,
+            current_stock=req.current_stock,
+            min_stock=req.min_stock,
+            supplier_reliability=req.supplier_reliability,
+            on_time_delivery_rate=req.on_time_delivery_rate,
+            risk_score=model_risk_score,
+        )
+
         if risk_level == "high":
             high_risk += 1
         elif risk_level == "critical":
             critical_risk += 1
-        
-        stock_ratio = req.current_stock / max(req.min_stock, 1)
-        if stock_ratio < config.CRITICAL_STOCK_THRESHOLD:
-            alert_type = "stockout_risk"
-            action = "URGENT: Place immediate reorder."
-            days_to_stockout = max(1, int(req.current_stock / max(1, req.current_stock / 7)))
-        elif stock_ratio < config.LOW_STOCK_THRESHOLD:
-            alert_type = "stockout_risk"
-            action = "Place reorder soon."
-            days_to_stockout = max(1, int(req.current_stock / max(1, req.current_stock / 7)))
-        elif req.supplier_reliability < 0.8:
-            alert_type = "reliability_drop"
-            action = "Review supplier performance."
-            days_to_stockout = None
-        else:
-            alert_type = "low_risk"
-            action = "No immediate action required."
-            days_to_stockout = None
         
         alerts.append(SupplierAlertResponse(
             supplier_id=req.supplier_id,
@@ -480,7 +520,7 @@ def train():
     start_time = time.time()
     
     try:
-        metrics = train_models()
+        metrics = train_models(n_samples=data.n_samples)
     except Exception as e:
         return jsonify(ErrorResponse(
             error="TrainingError",

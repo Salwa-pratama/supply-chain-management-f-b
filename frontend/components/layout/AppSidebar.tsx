@@ -9,6 +9,7 @@ import {
 
 export interface AppSidebarProps {
   role: DashboardRole;
+  badges?: Record<string, string | undefined>;
   userProfile?: {
     name: string;
     title: string;
@@ -20,6 +21,7 @@ export interface AppSidebarProps {
 
 export default function AppSidebar({
   role,
+  badges,
   userProfile,
   className = "",
 }: AppSidebarProps) {
@@ -49,7 +51,7 @@ export default function AppSidebar({
         )}
 
         {/* Navigation Items */}
-        <SidebarNav groups={config.groups} size="sm" />
+        <SidebarNav groups={config.groups} badges={badges} size="sm" />
       </div>
 
       {/* Footer Area */}

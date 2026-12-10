@@ -28,7 +28,7 @@ services:
     ports:
       - "3306:3306"
     volumes:
-      - mysql-data:/var/lib/mysql:z
+      - mysql-data:/var/lib/mysql
     networks:
       - scm-net
     healthcheck:
@@ -55,6 +55,8 @@ services:
 
 volumes:
   mysql-data:
+    name: backend_devcontainer_mysql-data
+    external: true
 
 networks:
   scm-net:

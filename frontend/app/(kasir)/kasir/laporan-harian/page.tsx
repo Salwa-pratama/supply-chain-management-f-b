@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useKasirStats, useOrders } from "@/features/orders/hooks/use-orders";
 import { OrderItemData } from "@/features/orders/types/orders.types";
+
+const subscribeNoop = () => () => {};
+const getTodaySnapshot = () => new Date().toDateString();
+const getServerSnapshot = () => null;
 
 function rupiah(n: number) {
   return new Intl.NumberFormat("id-ID", {
@@ -16,11 +20,11 @@ export default function KasirLaporanHarianPage() {
   const { data: orders = [], isLoading } = useOrders();
   const { data: stats } = useKasirStats();
 
-  // Tanggal "hari ini" baru dihitung setelah mount agar tidak ikut prerender.
-  const [todayKey, setTodayKey] = useState<string | null>(null);
-  useEffect(() => {
-    setTodayKey(new Date().toDateString());
-  }, []);
+  const todayKey = useSyncExternalStore(
+    subscribeNoop,
+    getTodaySnapshot,
+    getServerSnapshot
+  );
 
   const hariIni = useMemo(() => {
     if (!todayKey) return [];

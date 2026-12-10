@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  useKasirSettings,
+  useUpdateKasirSettings,
+} from "@/features/kasir-settings/kasir-settings-api";
+import { useMyBusiness } from "@/features/business/hooks/use-business";
 
 interface PosSettings {
   outletName: string;
@@ -12,38 +17,63 @@ interface PosSettings {
   taxRate: number;
 }
 
-const DEFAULT_SETTINGS: PosSettings = {
-  outletName: "Kopi Kenangan Senopati #04",
-  printerName: "Epson TM-T82X",
-  autoPrint: true,
-  cash: true,
-  qris: true,
-  edc: true,
-  taxRate: 10,
-};
-
 const STORAGE_KEY = "baper_pos_settings";
 
-export default function KasirPengaturanPage() {
-  const [settings, setSettings] = useState<PosSettings>(DEFAULT_SETTINGS);
-  const [saved, setSaved] = useState(false);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
-      }
-    } catch {
-      // abaikan data rusak
+function readLocalTaxRate(): number {
+  if (typeof window === "undefined") return 10;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { taxRate?: number };
+      if (typeof parsed.taxRate === "number") return parsed.taxRate;
     }
-    setReady(true);
-  }, []);
+  } catch {
+    // abaikan data rusak
+  }
+  return 10;
+}
 
-  function simpan() {
+export default function KasirPengaturanPage() {
+  const { data: remoteSettings, isLoading } = useKasirSettings();
+  const { data: business } = useMyBusiness();
+  const updateMutation = useUpdateKasirSettings();
+
+  const [draft, setDraft] = useState<Partial<PosSettings>>({});
+  const [saved, setSaved] = useState(false);
+
+  const mainBranch =
+    business?.branches?.find((b) => b.isMain) ?? business?.branches?.[0] ?? null;
+
+  const settings: PosSettings = useMemo(() => {
+    const base: PosSettings = {
+      outletName:
+        remoteSettings?.receiptHeader ||
+        mainBranch?.name ||
+        business?.name ||
+        "Gerai Utama BAPER",
+      printerName: remoteSettings?.printerName || "Epson TM-T82X",
+      autoPrint: remoteSettings?.autoPrintReceipt ?? true,
+      cash: remoteSettings?.enableCash ?? true,
+      qris: remoteSettings?.enableQris ?? true,
+      edc: remoteSettings?.enableEdc ?? true,
+      taxRate: readLocalTaxRate(),
+    };
+    return { ...base, ...draft };
+  }, [remoteSettings, mainBranch, business, draft]);
+
+  async function simpan() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      await updateMutation.mutateAsync({
+        receiptHeader: settings.outletName,
+        printerName: settings.printerName,
+        autoPrintReceipt: settings.autoPrint,
+        enableCash: settings.cash,
+        enableQris: settings.qris,
+        enableEdc: settings.edc,
+      });
+      if (typeof window !== "undefined") {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch {
@@ -51,8 +81,12 @@ export default function KasirPengaturanPage() {
     }
   }
 
+  function updateField<K extends keyof PosSettings>(key: K, value: PosSettings[K]) {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  }
+
   function toggle(key: "autoPrint" | "cash" | "qris" | "edc") {
-    setSettings((s) => ({ ...s, [key]: !s[key] }));
+    updateField(key, !settings[key]);
   }
 
   return (
@@ -67,8 +101,8 @@ export default function KasirPengaturanPage() {
           Pengaturan POS
         </h1>
         <p className="text-body-md text-tertiary mt-1">
-          Pengaturan ini tersimpan di perangkat kasir dan berlaku untuk sesi
-          berikutnya.
+          Pengaturan ini tersinkronisasi otomatis dengan server backend BAPER dan
+          berlaku untuk sesi terminal kasir.
         </p>
       </div>
 
@@ -93,9 +127,7 @@ export default function KasirPengaturanPage() {
               id="outletName"
               type="text"
               value={settings.outletName}
-              onChange={(e) =>
-                setSettings((s) => ({ ...s, outletName: e.target.value }))
-              }
+              onChange={(e) => updateField("outletName", e.target.value)}
               className="w-full h-11 px-3 rounded-xl border border-outline-variant/60 bg-[#F5F8F6] text-body-sm"
             />
           </div>
@@ -111,9 +143,7 @@ export default function KasirPengaturanPage() {
               id="printerName"
               type="text"
               value={settings.printerName}
-              onChange={(e) =>
-                setSettings((s) => ({ ...s, printerName: e.target.value }))
-              }
+              onChange={(e) => updateField("printerName", e.target.value)}
               className="w-full h-11 px-3 rounded-xl border border-outline-variant/60 bg-[#F5F8F6] text-body-sm"
             />
           </div>
@@ -131,12 +161,7 @@ export default function KasirPengaturanPage() {
               min={0}
               max={100}
               value={settings.taxRate}
-              onChange={(e) =>
-                setSettings((s) => ({
-                  ...s,
-                  taxRate: Number(e.target.value) || 0,
-                }))
-              }
+              onChange={(e) => updateField("taxRate", Number(e.target.value) || 0)}
               className="w-full h-11 px-3 rounded-xl border border-outline-variant/60 bg-[#F5F8F6] text-body-sm"
             />
           </div>
@@ -202,13 +227,13 @@ export default function KasirPengaturanPage() {
             <button
               type="button"
               onClick={simpan}
-              disabled={!ready}
+              disabled={isLoading || updateMutation.isPending}
               className="h-11 px-5 rounded-xl bg-primary text-white hover:bg-[#0D6038] font-label-lg text-label-lg flex items-center gap-2 shadow-sm transition-all active:scale-[0.98] disabled:opacity-50"
             >
               <span className="material-symbols-outlined text-[18px]">
                 save
               </span>
-              Simpan Pengaturan
+              {updateMutation.isPending ? "Menyimpan..." : "Simpan Pengaturan"}
             </button>
           </div>
         </section>

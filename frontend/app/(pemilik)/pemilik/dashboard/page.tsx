@@ -6,6 +6,9 @@ import { useOwnerOverview } from "@/features/dashboard/hooks/use-dashboard";
 import { useOrders, useUpdateOrderStatus } from "@/features/orders/hooks/use-orders";
 import { OrderItemData, OrderStatus } from "@/features/orders/types/orders.types";
 import { useToast } from "@/components/ui/Toast";
+import { useActiveUserProfile } from "@/features/auth/hooks/use-auth-user";
+import { useMyBusiness } from "@/features/business/hooks/use-business";
+import { useProductionBatches } from "@/features/production/hooks/use-production";
 
 function rupiah(val: number) {
   return "Rp " + Math.round(val || 0).toLocaleString("id-ID");
@@ -138,10 +141,19 @@ function formatTime(iso: string) {
 }
 
 export default function PemilikDashboardPage() {
+  const activeUser = useActiveUserProfile();
+  const { data: business } = useMyBusiness();
+  const { data: batches = [] } = useProductionBatches();
   const { data: overview, isLoading } = useOwnerOverview();
   const { data: dbOrders = [] } = useOrders();
   const updateStatus = useUpdateOrderStatus();
   const toast = useToast();
+
+  const ownerFirstName = activeUser?.name?.split(" ")[0] || "Pemilik";
+  const mainBranch = business?.branches?.find((b) => b.isMain) ?? business?.branches?.[0];
+  const outletLabel = mainBranch?.name || business?.name || "Gerai Utama";
+  const activeBatchesCount = batches.filter((b) => b.status === "in_progress").length;
+  const completedBatchesCount = batches.filter((b) => b.status === "completed").length;
 
   const [period, setPeriod] = useState<ChartPeriod>("today");
   const [activeTab, setActiveTab] = useState<TableTab>("orders");
@@ -363,12 +375,16 @@ export default function PemilikDashboardPage() {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="font-headline-md text-headline-md text-on-surface font-bold">Halo, Budi! Operasional Siap Hari Ini.</h1>
+              <h1 className="font-headline-md text-headline-md text-on-surface font-bold">
+                Halo, {ownerFirstName}! Operasional Siap Hari Ini.
+              </h1>
               <span className="px-2.5 py-0.5 rounded-full text-label-sm font-label-sm bg-secondary-container text-primary font-bold">
                 LIVE
               </span>
             </div>
-            <p className="font-body-md text-body-md text-tertiary mt-0.5">Senopati Outlet • Rekap SCM terhubung otomatis ke Gemini AI & Akuntansi.</p>
+            <p className="font-body-md text-body-md text-tertiary mt-0.5">
+              {outletLabel} • Rekap SCM &amp; stok bahan baku tersinkronisasi otomatis.
+            </p>
           </div>
         </div>
         {/* Live Indicators */}
@@ -732,20 +748,24 @@ export default function PemilikDashboardPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-4 p-3.5 bg-surface rounded-xl border border-outline-variant/25">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
-              <span className="material-symbols-outlined text-[18px]">coffee_maker</span>
+              <span className="material-symbols-outlined text-[18px]">blender</span>
             </div>
             <div>
-              <span className="font-label-sm text-label-sm text-tertiary">Batch Espresso Bar</span>
-              <div className="font-label-md text-label-md text-on-surface font-semibold">House Blend #04 • 18 Shot Tersisa</div>
+              <span className="font-label-sm text-label-sm text-tertiary">Batch Produksi Aktif</span>
+              <div className="font-label-md text-label-md text-on-surface font-semibold">
+                {activeBatchesCount} Batch Sedang Berjalan
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
-              <span className="material-symbols-outlined text-[18px]">bakery_dining</span>
+              <span className="material-symbols-outlined text-[18px]">verified</span>
             </div>
             <div>
-              <span className="font-label-sm text-label-sm text-tertiary">Kitchen Oven</span>
-              <div className="font-label-md text-label-md text-on-surface font-semibold">Croissant Batch 3 • Matang dlm 6 mnt</div>
+              <span className="font-label-sm text-label-sm text-tertiary">Batch Selesai QC</span>
+              <div className="font-label-md text-label-md text-on-surface font-semibold">
+                {completedBatchesCount} Batch Lolos QC
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -755,7 +775,7 @@ export default function PemilikDashboardPage() {
             <div>
               <span className="font-label-sm text-label-sm text-tertiary">Antrean Kitchen</span>
               <div className="font-label-md text-label-md text-primary font-semibold">
-                Produksi Berlangsung ({counts.preparing} Order)
+                {counts.orders} Siap Diracik • {counts.preparing} Diproses
               </div>
             </div>
           </div>

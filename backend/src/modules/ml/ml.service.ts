@@ -1,7 +1,6 @@
 import {
   HttpException,
   HttpStatus,
-  Inject,
   Injectable,
   Logger,
   OnModuleInit,
@@ -23,7 +22,7 @@ import {
   SupplierAlertResponseItemDto,
   BatchSupplierAlertResponseDto,
 } from "./dto/supplier-alert.dto";
-import { ProductInfoDto, ProductsResponseDto } from "./dto/product.dto";
+import { ProductsResponseDto } from "./dto/product.dto";
 import { PrismaService } from "../../database/prisma.service";
 import { BusinessService } from "../business/business.service";
 
@@ -40,6 +39,10 @@ export interface OwnerPredictionRow {
   recommended_po_qty: number;
   confidence: number;
   risk_level: string;
+  preferred_supplier_id?: string | null;
+  preferred_supplier_name?: string | null;
+  avg_daily_usage?: number;
+  days_to_stockout?: number;
 }
 
 export interface OwnerSupplierAlertRow {
@@ -321,6 +324,69 @@ export class MlService implements OnModuleInit {
       };
     }
 
+    // Ambil histori pemakaian stok 30 hari terakhir & histori PO pemasok nyata
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const ingredientIds = ingredients.map((i) => i.id);
+    const [outMovements, recentPos] = await Promise.all([
+      this.prisma.stockMovement.findMany({
+        where: {
+          ingredientId: { in: ingredientIds },
+          type: "out",
+          createdAt: { gte: thirtyDaysAgo },
+        },
+        select: { ingredientId: true, qty: true, createdAt: true },
+      }),
+      this.prisma.purchaseOrder.findMany({
+        where: { businessId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        select: {
+          supplierId: true,
+          status: true,
+          createdAt: true,
+          receivedAt: true,
+        },
+      }),
+    ]);
+
+    const usageStats = new Map<string, { totalOut: number; earliestAt: number }>();
+    for (const mv of outMovements) {
+      const prev = usageStats.get(mv.ingredientId) || {
+        totalOut: 0,
+        earliestAt: mv.createdAt.getTime(),
+      };
+      prev.totalOut += Number(mv.qty) || 0;
+      prev.earliestAt = Math.min(prev.earliestAt, mv.createdAt.getTime());
+      usageStats.set(mv.ingredientId, prev);
+    }
+
+    const supStats = new Map<
+      string,
+      { lastOrderAt: number; leadDaysSum: number; leadCount: number; okCount: number; doneCount: number }
+    >();
+    for (const po of recentPos) {
+      const prev = supStats.get(po.supplierId) || {
+        lastOrderAt: po.createdAt.getTime(),
+        leadDaysSum: 0,
+        leadCount: 0,
+        okCount: 0,
+        doneCount: 0,
+      };
+      prev.lastOrderAt = Math.max(prev.lastOrderAt, po.createdAt.getTime());
+      if (po.status === "received") {
+        prev.okCount += 1;
+        prev.doneCount += 1;
+        if (po.receivedAt) {
+          const lead = Math.max(1, (po.receivedAt.getTime() - po.createdAt.getTime()) / 86400000);
+          prev.leadDaysSum += lead;
+          prev.leadCount += 1;
+        }
+      } else if (po.status === "cancelled") {
+        prev.doneCount += 1;
+      }
+      supStats.set(po.supplierId, prev);
+    }
+
     // Model Flask dilatih dengan kategori: minuman/makanan/snack/paket.
     // Kategori bahan baku dipetakan ke "makanan" agar tidak jadi unseen (-1).
     const knownCategories = new Set(["minuman", "makanan", "snack", "paket"]);
@@ -329,21 +395,37 @@ export class MlService implements OnModuleInit {
       return knownCategories.has(cat) ? cat : "makanan";
     };
 
-    const items: StockPredictionItemDto[] = ingredients.map((ing, idx) => ({
-      productId: ing.id,
-      category: mapCategory(ing.category),
-      currentStock: Math.max(0, Math.round(Number(ing.stock))),
-      minStock: Math.max(0, Math.round(Number(ing.minStock))),
-      supplierId: ing.preferredSupplierId || `SUP-UNKNOWN-${idx}`,
-      supplierReliability: 0.9,
-      leadTimeDays: 3,
-      daysSinceLastOrder: 5,
-      predictionHorizonDays: horizonDays,
-    }));
+    const nowMs = Date.now();
+    const items: StockPredictionItemDto[] = ingredients.map((ing) => {
+      const supStat = ing.preferredSupplierId ? supStats.get(ing.preferredSupplierId) : undefined;
+      const daysSinceLastOrder = supStat
+        ? Math.max(0, Math.round((nowMs - supStat.lastOrderAt) / 86400000))
+        : 5;
+      const leadTimeDays =
+        supStat && supStat.leadCount > 0
+          ? Math.max(1, Math.min(30, Math.round(supStat.leadDaysSum / supStat.leadCount)))
+          : 3;
+      const supplierReliability =
+        supStat && supStat.doneCount > 0
+          ? Math.max(0.5, Math.min(0.99, Math.round((supStat.okCount / supStat.doneCount) * 100) / 100))
+          : 0.9;
 
-    const toInt = (v: any, d = 0) => {
+      return {
+        productId: ing.id,
+        category: mapCategory(ing.category),
+        currentStock: Math.max(0, Math.round(Number(ing.stock))),
+        minStock: Math.max(0, Math.round(Number(ing.minStock))),
+        supplierId: ing.preferredSupplierId || "SUP-DEFAULT",
+        supplierReliability,
+        leadTimeDays,
+        daysSinceLastOrder,
+        predictionHorizonDays: horizonDays,
+      };
+    });
+
+    const toNum = (v: unknown, d = 0) => {
       const n = Number(v);
-      return Number.isFinite(n) ? Math.round(n) : d;
+      return Number.isFinite(n) ? n : d;
     };
 
     let flaskItems: StockPredictionResponseItemDto[] = [];
@@ -355,37 +437,50 @@ export class MlService implements OnModuleInit {
     }
 
     const byId = new Map(ingredients.map((i) => [i.id, i]));
-
-    // Model Flask dibatasi maksimal 30 hari; untuk horizon lebih panjang
-    // prediksi diskalakan proporsional.
     const flaskHorizon = Math.min(30, Math.max(1, horizonDays));
-    const horizonScale = horizonDays / flaskHorizon;
 
-    const predictions: OwnerPredictionRow[] = items.map((item, idx) => {
+    const predictions: OwnerPredictionRow[] = items.map((item) => {
       const ing = byId.get(item.productId)!;
       const ml = flaskItems.find((f) => f.productId === item.productId);
       const currentStock = item.currentStock;
-      const avgDaily = Math.max(1, item.minStock || 5);
-      const fallbackDemand = Math.round(avgDaily * horizonDays);
-      const totalPredicted = ml
-        ? Math.round(toInt(ml.predictedDemand) * horizonScale)
-        : fallbackDemand;
-      const recommendedPo = ml
-        ? Math.max(
-            0,
-            Math.round(toInt(ml.recommendedOrderQuantity) * horizonScale)
-          )
-        : Math.max(0, Math.round(totalPredicted * 1.2 - currentStock));
-      const daysToStockout =
-        totalPredicted > 0
-          ? Math.round((currentStock / (totalPredicted / horizonDays)) * 10) / 10
-          : 999;
 
-      let riskLevel = ml?.riskLevel || "low";
-      if (!ml) {
-        if (currentStock <= item.minStock) riskLevel = "critical";
-        else if (daysToStockout <= 7) riskLevel = "high";
-        else if (daysToStockout <= 14) riskLevel = "medium";
+      // Hitung laju konsumsi harian aktual dari StockMovement (jika ada)
+      const mvStat = usageStats.get(item.productId);
+      const observedSpanDays = mvStat
+        ? Math.max(1, Math.min(30, Math.ceil((nowMs - mvStat.earliestAt) / 86400000)))
+        : 0;
+      const actualDaily = mvStat && observedSpanDays > 0 ? mvStat.totalOut / observedSpanDays : 0;
+
+      // Laju harian dari Flask ML (Flask mengembalikan total demand utk flaskHorizon hari)
+      const mlDaily = ml ? Math.max(0, toNum(ml.predictedDemand) / flaskHorizon) : 0;
+
+      // Gabungkan konsumsi aktual dengan faktor musiman ML agar akurat untuk berbagai satuan (gram, ml, pcs)
+      let effectiveDaily: number;
+      if (actualDaily > 0) {
+        const seasonalMultiplier = mlDaily > 0 ? Math.min(1.4, Math.max(0.75, mlDaily / 35)) : 1.0;
+        effectiveDaily = actualDaily * seasonalMultiplier;
+      } else if (item.minStock >= 200) {
+        effectiveDaily = Math.max(mlDaily, item.minStock * 0.15);
+      } else {
+        effectiveDaily = mlDaily > 0 ? mlDaily : Math.max(1, item.minStock * 0.25);
+      }
+
+      const totalPredicted = Math.max(1, Math.round(effectiveDaily * horizonDays));
+      const recommendedPo = Math.max(0, Math.round(totalPredicted + item.minStock - currentStock));
+      const recommendedReorderPoint = Math.max(
+        item.minStock,
+        Math.round(effectiveDaily * item.leadTimeDays * 1.5)
+      );
+      const daysToStockout =
+        effectiveDaily > 0 ? Math.round((currentStock / effectiveDaily) * 10) / 10 : 999;
+
+      let riskLevel = "low";
+      if (currentStock <= 0 || currentStock <= item.minStock * 0.5 || daysToStockout <= 3) {
+        riskLevel = "critical";
+      } else if (currentStock <= item.minStock || daysToStockout <= 7) {
+        riskLevel = "high";
+      } else if (currentStock <= item.minStock * 1.5 || daysToStockout <= 14) {
+        riskLevel = "medium";
       }
 
       return {
@@ -397,10 +492,14 @@ export class MlService implements OnModuleInit {
         min_stock: item.minStock,
         total_predicted: totalPredicted,
         prediction_horizon_days: horizonDays,
-        recommended_reorder_point: ml ? toInt(ml.recommendedReorderPoint) : item.minStock,
+        recommended_reorder_point: recommendedReorderPoint,
         recommended_po_qty: recommendedPo,
-        confidence: ml ? Number(ml.confidenceScore) || 0.7 : 0.6,
+        confidence: ml ? toNum(ml.confidenceScore, 0.8) : 0.6,
         risk_level: riskLevel,
+        preferred_supplier_id: ing.preferredSupplierId ?? null,
+        preferred_supplier_name: ing.preferredSupplier?.name ?? null,
+        avg_daily_usage: Math.round(effectiveDaily * 10) / 10,
+        days_to_stockout: daysToStockout,
       };
     });
 
@@ -463,7 +562,8 @@ export class MlService implements OnModuleInit {
             : "Rencanakan PO dalam waktu dekat.",
       });
     }
-    return rows.sort((a, b) => (a.risk_level === "critical" ? -1 : 1));
+    const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+    return rows.sort((a, b) => (rank[a.risk_level] ?? 4) - (rank[b.risk_level] ?? 4));
   }
 
   // Helper method to convert internal product data to ML prediction format

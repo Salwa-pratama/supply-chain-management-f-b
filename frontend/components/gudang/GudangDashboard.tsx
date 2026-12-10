@@ -32,6 +32,7 @@ export default function GudangDashboard() {
     (po) => po.status === "shipped" || (po.status === "received" && po.qcStatus !== "passed")
   ).length;
   const poInTransit = dbPOs.filter((po) => po.status === "shipped").length;
+  const minAlertCount = warningCount + emptyCount;
 
   const [qcOpen, setQcOpen] = useState(false);
   const [qc, setQc] = useState<QC>({
@@ -107,7 +108,7 @@ export default function GudangDashboard() {
   }
 
   // ---- Opname ----
-  function openOpnameModal(item?: any) {
+  function openOpnameModal(item?: { id?: string; stock?: number | string }) {
     if (item && item.id) {
       setOpnameSelectedId(item.id);
       setOpnameActualStock(Number(item.stock) || 0);
@@ -272,223 +273,236 @@ export default function GudangDashboard() {
 
   return (
     <>
-      <div className="space-y-6">
-        {/* Toast Notification */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="space-y-5">
+        {/* Header */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div>
-            <nav className="flex items-center gap-2 text-label-sm font-label-sm text-tertiary mb-1">
+            <nav className="flex items-center gap-1.5 text-[11px] font-medium text-tertiary mb-1">
               <a className="hover:text-primary transition-colors" href="#">
                 Dashboard
               </a>
-              <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+              <span className="material-symbols-outlined text-[13px]">chevron_right</span>
               <a className="hover:text-primary transition-colors" href="#">
                 Operasional
               </a>
-              <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+              <span className="material-symbols-outlined text-[13px]">chevron_right</span>
               <span className="text-on-surface font-semibold">Manager Gudang</span>
             </nav>
-            <div className="flex items-center gap-3">
-              <h1 className="text-headline-md sm:text-headline-lg font-headline-lg font-bold text-[#172033] tracking-tight">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[#172033] tracking-tight">
                 Manajemen Gudang dan Inventaris
               </h1>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/20 text-label-sm font-label-sm font-semibold">
-                <span className="w-2 h-2 rounded-full bg-[#137A48] animate-pulse" /> Gudang Aktif (Shift Pagi)
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/20 text-[11px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#137A48] animate-pulse" /> Gudang Aktif
               </span>
             </div>
-            <p className="text-body-md font-body-md text-[#7B8794] mt-1 max-w-2xl">
+            <p className="text-[13px] text-[#7B8794] mt-1 max-w-2xl">
               Pantau stok, kelola penerimaan barang, dan kendalikan distribusi persediaan untuk operasional
               bisnis FNB.
             </p>
           </div>
           {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
-              className="px-3.5 py-2.5 bg-white border border-[#94B9A9] hover:bg-[#E8F3EC] hover:border-[#137A48] text-[#172033] rounded-xl text-label-md font-label-md font-semibold transition-all duration-150 flex items-center gap-2 active:scale-[0.98] shadow-sm"
+              className="px-3 py-2 bg-white border border-[#94B9A9] hover:bg-[#E8F3EC] hover:border-[#137A48] text-[#172033] rounded-xl text-[12px] font-semibold transition-all duration-150 flex items-center gap-1.5 active:scale-[0.98] shadow-sm whitespace-nowrap"
               onClick={() => openOpnameModal()}
             >
-              <span className="material-symbols-outlined text-[18px] text-[#436558]">edit_note</span>
-              <span>Catat Koreksi / Opname</span>
+              <span className="material-symbols-outlined text-[16px] text-[#436558]">edit_note</span>
+              <span>Catat Opname</span>
             </button>
             <button
-              className="px-3.5 py-2.5 bg-white border border-[#94B9A9] hover:bg-[#E8F3EC] hover:border-[#137A48] text-[#172033] rounded-xl text-label-md font-label-md font-semibold transition-all duration-150 flex items-center gap-2 active:scale-[0.98] shadow-sm"
+              className="px-3 py-2 bg-white border border-[#94B9A9] hover:bg-[#E8F3EC] hover:border-[#137A48] text-[#172033] rounded-xl text-[12px] font-semibold transition-all duration-150 flex items-center gap-1.5 active:scale-[0.98] shadow-sm whitespace-nowrap"
               onClick={() => scrollToMutasi()}
             >
-              <span className="material-symbols-outlined text-[18px] text-[#436558]">history</span>
-              <span>Riwayat Mutasi Lengkap</span>
+              <span className="material-symbols-outlined text-[16px] text-[#436558]">history</span>
+              <span>Riwayat Mutasi</span>
             </button>
             <button
-              className="px-4 py-2.5 bg-primary-container hover:bg-[#0D6038] text-white rounded-xl text-label-md font-label-md font-semibold transition-all duration-150 flex items-center gap-2 active:scale-[0.98] shadow-md shadow-primary-container/20"
+              className="px-3.5 py-2 bg-primary-container hover:bg-[#0D6038] text-white rounded-xl text-[12px] font-semibold transition-all duration-150 flex items-center gap-1.5 active:scale-[0.98] shadow-sm whitespace-nowrap"
               onClick={() => openQCModal()}
             >
-              <span className="material-symbols-outlined text-[18px]">inventory</span>
-              <span>+ Terima Barang Masuk (PO)</span>
+              <span className="material-symbols-outlined text-[16px]">inventory</span>
+              <span>+ Terima Barang (PO)</span>
             </button>
           </div>
         </div>
-        <div className="bg-gradient-to-r from-[#FFFFFF] via-[#F8FAF9] to-[#FFFFFF] border border-[#94B9A9]/35 rounded-[20px] p-5 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#E8F3EC] text-[#137A48] flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[22px]">alt_route</span>
+
+        {/* Flow Banner */}
+        <div className="bg-gradient-to-r from-[#FFFFFF] via-[#F8FAF9] to-[#FFFFFF] border border-[#94B9A9]/35 rounded-2xl p-4 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] relative overflow-hidden">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#E8F3EC] text-[#137A48] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">alt_route</span>
               </div>
               <div>
-                <div className="text-label-lg font-label-lg font-bold text-on-surface">
+                <div className="text-[13px] font-bold text-on-surface leading-tight">
                   Alur Rantai Pasok Gudang FNB
                 </div>
-                <div className="text-body-sm font-body-sm text-tertiary">
-                  Sinkronisasi langsung dari vendor hingga penyajian kasir
+                <div className="text-[11px] text-tertiary">
+                  Sinkronisasi langsung dari vendor hingga kasir
                 </div>
               </div>
             </div>
             {/* Flow diagram items */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-label-sm font-label-sm font-medium">
-              <span className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-[#137A48]">store</span> Pemasok
+            <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 text-[11px] font-medium overflow-x-auto">
+              <span className="px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[14px] text-[#137A48]">store</span> Pemasok
               </span>
-              <span className="text-outline material-symbols-outlined text-[16px]">arrow_forward</span>
-              <span className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-[#137A48]">description</span> PO
-                Pembelian
+              <span className="text-outline material-symbols-outlined text-[14px] shrink-0">arrow_forward</span>
+              <span className="px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[14px] text-[#137A48]">description</span> PO Pembelian
               </span>
-              <span className="text-outline material-symbols-outlined text-[16px]">arrow_forward</span>
-              <span className="px-3 py-1.5 rounded-lg bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/30 font-bold flex items-center gap-1.5 ring-2 ring-[#137A48]/20">
-                <span className="material-symbols-outlined text-[16px]">fact_check</span> Manager Gudang & QC
+              <span className="text-outline material-symbols-outlined text-[14px] shrink-0">arrow_forward</span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/30 font-bold flex items-center gap-1 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[14px]">fact_check</span> Manager Gudang &amp; QC
               </span>
-              <span className="text-outline material-symbols-outlined text-[16px]">arrow_forward</span>
-              <span className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-[#137A48]">coffee</span> Barista /
-                Kitchen
+              <span className="text-outline material-symbols-outlined text-[14px] shrink-0">arrow_forward</span>
+              <span className="px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[14px] text-[#137A48]">coffee</span> Barista / Kitchen
               </span>
-              <span className="text-outline material-symbols-outlined text-[16px]">arrow_forward</span>
-              <span className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-[#137A48]">point_of_sale</span>{" "}
-                Kasir & Konsumen
+              <span className="text-outline material-symbols-outlined text-[14px] shrink-0">arrow_forward</span>
+              <span className="px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/30 text-tertiary flex items-center gap-1 whitespace-nowrap">
+                <span className="material-symbols-outlined text-[14px] text-[#137A48]">point_of_sale</span> Kasir
               </span>
             </div>
           </div>
           {/* Live process indicator micro-badges */}
-          <div className="mt-4 pt-4 border-t border-outline-variant/20 flex flex-wrap gap-2.5 items-center">
-            <span className="text-label-sm font-label-sm font-semibold text-tertiary mr-1">
+          <div className="mt-3 pt-3 border-t border-outline-variant/20 flex flex-wrap gap-2 items-center">
+            <span className="text-[11px] font-semibold text-tertiary mr-1">
               Status Real-time:
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-label-sm font-label-sm bg-surface-container-low border border-outline-variant/30 text-[#172033]">
-              <span className="w-2 h-2 rounded-full bg-blue-500" /> {poInTransit} PO Dalam Perjalanan
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] bg-surface-container-low border border-outline-variant/30 text-[#172033]">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> {poInTransit} PO Dalam Perjalanan
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-label-sm font-label-sm bg-[#FFF9E6] border border-[#B7791F]/30 text-[#B7791F] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-[#D99A25]" /> {poPendingQc} Menunggu Pemeriksaan QC
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] bg-[#FFF9E6] border border-[#B7791F]/30 text-[#B7791F] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D99A25]" /> {poPendingQc} Menunggu QC
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-label-sm font-label-sm bg-[#FDF2F2] border border-[#B54747]/30 text-[#B54747] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-[#B54747]" /> {warningCount + emptyCount} Bahan Perlu Restock
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] bg-[#FDF2F2] border border-[#B54747]/30 text-[#B54747] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#B54747]" /> {minAlertCount} Bahan Perlu Restock
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+
+        {/* KPI Grid: 3 columns on desktop so wide values (Rp) stay single-line */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {/* Metric 1: Total SKU */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Total Jenis SKU</span>
-              <span className="material-symbols-outlined text-[20px] text-primary">inventory_2</span>
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Total Jenis SKU</span>
+              <span className="material-symbols-outlined text-[18px] text-primary">inventory_2</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-on-surface">{totalSku} SKU</div>
-            <div className="text-body-sm font-body-sm text-tertiary mt-1 flex items-center gap-1">
+            <div className="text-[18px] leading-snug font-bold text-on-surface whitespace-nowrap">
+              {totalSku} SKU
+            </div>
+            <div className="text-[11px] text-tertiary mt-1">
               <span className="text-primary font-semibold">Database Live</span>
             </div>
           </div>
           {/* Metric 2: Total Nilai & Stok */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Nilai Stok Gudang</span>
-              <span className="material-symbols-outlined text-[20px] text-primary">payments</span>
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Nilai Stok Gudang</span>
+              <span className="material-symbols-outlined text-[18px] text-primary">payments</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-on-surface">
+            <div className="text-[18px] leading-snug font-bold text-on-surface whitespace-nowrap">
               Rp {totalNilaiStok.toLocaleString("id-ID")}
             </div>
-            <div className="text-body-sm font-body-sm text-tertiary mt-1 flex items-center gap-1">
+            <div className="text-[11px] text-tertiary mt-1">
               <span className="text-on-surface font-semibold">{totalUnits.toLocaleString("id-ID")} Unit</span> total fisik
             </div>
           </div>
           {/* Metric 3: Stok Menipis */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Stok Menipis</span>
-              <span className="material-symbols-outlined text-[20px] text-[#B7791F]">warning</span>
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Stok Menipis</span>
+              <span className="material-symbols-outlined text-[18px] text-[#B7791F]">warning</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-[#172033]">{warningCount} Bahan</div>
+            <div className="text-[18px] leading-snug font-bold text-[#172033] whitespace-nowrap">
+              {warningCount} Bahan
+            </div>
             <div className="mt-1">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-label-sm font-label-sm bg-[#FFF9E6] text-[#B7791F] border border-[#B7791F]/30 font-semibold">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-[#FFF9E6] text-[#B7791F] border border-[#B7791F]/30 font-semibold">
                 Mendekati Batas
               </span>
             </div>
           </div>
           {/* Metric 4: Stok Habis */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Barang Kritis (0)</span>
-              <span className="material-symbols-outlined text-[20px] text-error">report_problem</span>
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Barang Kritis (0)</span>
+              <span className="material-symbols-outlined text-[18px] text-error">report_problem</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-error">{emptyCount} Bahan</div>
+            <div className="text-[18px] leading-snug font-bold text-error whitespace-nowrap">
+              {emptyCount} Bahan
+            </div>
             <div className="mt-1">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-label-sm font-label-sm bg-[#FDF2F2] text-error border border-error/30 font-semibold">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-[#FDF2F2] text-error border border-error/30 font-semibold">
                 {emptyCount > 0 ? "Perlu PO Cepat" : "Semua Tersedia"}
               </span>
             </div>
           </div>
           {/* Metric 5: Penerimaan Hari Ini */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Total PO Gudang</span>
-              <span className="material-symbols-outlined text-[20px] text-primary">local_shipping</span>
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Total PO Gudang</span>
+              <span className="material-symbols-outlined text-[18px] text-primary">local_shipping</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-on-surface">{dbPOs.length} Pengiriman</div>
-            <div className="text-body-sm font-body-sm text-tertiary mt-1 flex items-center gap-1">
+            <div className="text-[18px] leading-snug font-bold text-on-surface whitespace-nowrap">
+              {dbPOs.length} Pengiriman
+            </div>
+            <div className="text-[11px] text-tertiary mt-1">
               <span className="text-primary font-semibold">{dbPOs.filter(p => p.qcStatus === 'passed').length} Lolos QC</span>
             </div>
           </div>
-          {/* Metric 6: Permintaan Menunggu */}
-          <div className="bg-white rounded-[20px] p-4 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-tertiary mb-2">
-              <span className="text-label-md font-label-md text-[#7B8794]">Audit Mutasi</span>
-              <span className="material-symbols-outlined text-[20px] text-[#436558]">soup_kitchen</span>
+          {/* Metric 6: Audit Mutasi */}
+          <div className="bg-white rounded-2xl px-4 py-3.5 border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between text-tertiary mb-1.5">
+              <span className="text-[12px] font-medium text-[#7B8794]">Audit Mutasi</span>
+              <span className="material-symbols-outlined text-[18px] text-[#436558]">soup_kitchen</span>
             </div>
-            <div className="text-headline-md font-headline-md font-bold text-on-surface">{dbMovements.length} Catatan</div>
-            <div className="text-body-sm font-body-sm text-tertiary mt-1 flex items-center gap-1">
+            <div className="text-[18px] leading-snug font-bold text-on-surface whitespace-nowrap">
+              {dbMovements.length} Catatan
+            </div>
+            <div className="text-[11px] text-tertiary mt-1">
               Log Kartu Stok
             </div>
           </div>
         </div>
-        <div className="bg-[#E8F3EC] p-1.5 rounded-[16px] inline-flex flex-wrap gap-1 border border-[#94B9A9]/40">
-          <button className="px-4 py-2 rounded-xl text-label-md font-label-md font-bold bg-white text-primary shadow-sm flex items-center gap-2">
-            <span className="material-symbols-outlined text-[18px]">inventory_2</span> Daftar Persediaan
-            Gudang (Aktif)
+
+        {/* Sub-tab Navigation Bar */}
+        <div className="bg-[#E8F3EC] p-1 rounded-2xl flex flex-wrap xl:flex-nowrap items-center gap-1 border border-[#94B9A9]/40 overflow-x-auto">
+          <button className="px-3 py-1.5 rounded-xl text-[12px] font-bold bg-white text-primary shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+            <span className="material-symbols-outlined text-[16px]">inventory_2</span> Daftar Persediaan (Aktif)
           </button>
           <button
-            className="px-4 py-2 rounded-xl text-label-md font-label-md text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-2"
+            className="px-3 py-1.5 rounded-xl text-[12px] font-medium text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
             onClick={() => scrollToPOSection()}
           >
-            <span className="material-symbols-outlined text-[18px]">local_shipping</span> Penerimaan Barang
-            (PO Pemasok){" "}
-            <span className="px-1.5 py-0.2 rounded-full bg-[#137A48] text-white text-[10px]">3</span>
+            <span className="material-symbols-outlined text-[16px]">local_shipping</span> Penerimaan (PO)
+            <span className="px-1.5 py-0.2 rounded-full bg-[#137A48] text-white text-[10px] font-bold">
+              {poPendingQc}
+            </span>
           </button>
           <button
-            className="px-4 py-2 rounded-xl text-label-md font-label-md text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-2"
+            className="px-3 py-1.5 rounded-xl text-[12px] font-medium text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
             onClick={() => scrollToReqSection()}
           >
-            <span className="material-symbols-outlined text-[18px]">soup_kitchen</span> Permintaan Produksi
-            (Kitchen & Barista){" "}
-            <span className="px-1.5 py-0.2 rounded-full bg-[#B7791F] text-white text-[10px]">5</span>
+            <span className="material-symbols-outlined text-[16px]">soup_kitchen</span> Permintaan Produksi
           </button>
           <button
-            className="px-4 py-2 rounded-xl text-label-md font-label-md text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-2"
+            className="px-3 py-1.5 rounded-xl text-[12px] font-medium text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
             onClick={() => scrollToMutasi()}
           >
-            <span className="material-symbols-outlined text-[18px]">history</span> Riwayat Mutasi Stok
+            <span className="material-symbols-outlined text-[16px]">history</span> Riwayat Mutasi
           </button>
           <button
-            className="px-4 py-2 rounded-xl text-label-md font-label-md text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-2"
+            className="px-3 py-1.5 rounded-xl text-[12px] font-medium text-tertiary hover:text-on-surface hover:bg-white/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
             onClick={() => scrollToAlerts()}
           >
-            <span className="material-symbols-outlined text-[18px]">notification_important</span> Peringatan
-            Stok Minimum <span className="px-1.5 py-0.2 rounded-full bg-error text-white text-[10px]">4</span>
+            <span className="material-symbols-outlined text-[16px]">notification_important</span> Peringatan Stok{" "}
+            <span className="px-1.5 py-0.2 rounded-full bg-error text-white text-[10px] font-bold">
+              {minAlertCount}
+            </span>
           </button>
         </div>
         {/* Tabel inventaris (data: lib/gudang-data.ts) */}

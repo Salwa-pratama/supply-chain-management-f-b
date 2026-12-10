@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuthUser } from "../hooks/use-auth-user";
 import {
@@ -15,51 +15,46 @@ interface RoleGuardProps {
   children: React.ReactNode;
 }
 
-// Proteksi role aktif
-const BYPASS_ROLE_GUARD = false;
+const subscribeNoop = () => () => {};
 
 export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
-  if (BYPASS_ROLE_GUARD) {
-    return <>{children}</>;
-  }
-
   const router = useRouter();
   const pathname = usePathname();
-  const [isAuthorized, setIsAuthorized] = useState(false);
 
-  // Normalisasi allowedRoles ke lowercase
-  const normalizedAllowedRoles = allowedRoles.map((r) => r.toLowerCase().trim());
+  const normalizedAllowedRoles = useMemo(
+    () => allowedRoles.map((r) => r.toLowerCase().trim()),
+    [allowedRoles]
+  );
+
+  const hasStoredAccess = useSyncExternalStore(
+    subscribeNoop,
+    () => {
+      const token = getStoredToken();
+      const storedRole = getStoredRole();
+      return Boolean(token && storedRole && normalizedAllowedRoles.includes(storedRole));
+    },
+    () => false
+  );
 
   // Verifikasi query profil terkini dari backend
-  const { data: user, isError, isLoading: isUserLoading } = useAuthUser();
+  const { data: user, isError } = useAuthUser();
 
   useEffect(() => {
     const token = getStoredToken();
     const storedRole = getStoredRole();
 
-    // 1. Jika tidak ada token sama sekali di storage
     if (!token) {
       router.replace(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
       return;
     }
 
-    // 2. Jika ada token tapi role yang tersimpan tidak diizinkan
     if (storedRole && !normalizedAllowedRoles.includes(storedRole)) {
-      const targetHome = getHomeRouteForRole(storedRole);
-      router.replace(targetHome);
-      return;
-    }
-
-    // 3. Jika token tersimpan & role sesuai, izinkan render awal
-    if (storedRole && normalizedAllowedRoles.includes(storedRole)) {
-      setIsAuthorized(true);
+      router.replace(getHomeRouteForRole(storedRole));
     }
   }, [pathname, router, normalizedAllowedRoles]);
 
-  // Efek kedua: respon terhadap hasil validasi TanStack Query / backend API
   useEffect(() => {
     if (isError) {
-      // Token tidak valid atau kedaluwarsa di backend
       clearAuthSession();
       router.replace(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
       return;
@@ -68,14 +63,14 @@ export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     if (user) {
       const activeRole = (user.role || "").toLowerCase().trim();
       if (!normalizedAllowedRoles.includes(activeRole)) {
-        setIsAuthorized(false);
-        const targetHome = getHomeRouteForRole(activeRole);
-        router.replace(targetHome);
-      } else {
-        setIsAuthorized(true);
+        router.replace(getHomeRouteForRole(activeRole));
       }
     }
   }, [user, isError, pathname, router, normalizedAllowedRoles]);
+
+  const activeRole = (user?.role || "").toLowerCase().trim();
+  const isAuthorized =
+    !isError && (user ? normalizedAllowedRoles.includes(activeRole) : hasStoredAccess);
 
   if (!isAuthorized) {
     return (

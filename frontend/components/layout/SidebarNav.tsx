@@ -8,12 +8,14 @@ export type NavGroup = { title?: string; items: NavItem[] };
 
 type Props = {
   groups: NavGroup[];
+  /** Badge dinamis per href (mis. { "/pemilik/inventaris": "1" }) */
+  badges?: Record<string, string | undefined>;
   /** "md" = admin (py-2.5), "sm" = pemilik (py-2) */
   size?: "md" | "sm";
   className?: string;
 };
 
-export default function SidebarNav({ groups, size = "md", className = "" }: Props) {
+export default function SidebarNav({ groups, badges, size = "md", className = "" }: Props) {
   const pathname = usePathname();
   const py = size === "md" ? "py-2.5" : "py-2";
 
@@ -30,6 +32,13 @@ export default function SidebarNav({ groups, size = "md", className = "" }: Prop
             // href "#" = halaman belum dibuat, tidak pernah ditandai aktif
             const active =
               item.href !== "#" && (pathname === item.href || pathname.startsWith(item.href + "/"));
+            const displayBadge = badges?.[item.href] ?? item.badge;
+            const isCriticalBadge = Boolean(
+              displayBadge &&
+                (displayBadge.toLowerCase().includes("kritis") ||
+                  (item.href.includes("inventaris") && /^\d+$/.test(displayBadge)))
+            );
+
             return (
               <Link
                 key={item.label}
@@ -50,9 +59,15 @@ export default function SidebarNav({ groups, size = "md", className = "" }: Prop
                 <span className={`text-label-md font-label-md ${active ? "text-primary font-bold" : ""}`}>
                   {item.label}
                 </span>
-                {item.badge && (
-                  <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                    {item.badge}
+                {displayBadge && (
+                  <span
+                    className={`ml-auto shrink-0 whitespace-nowrap text-[11px] font-bold rounded-full inline-flex items-center justify-center ${
+                      isCriticalBadge
+                        ? "bg-[#FEE2E2] text-[#DC2626] min-w-[20px] h-5 px-1.5"
+                        : "bg-primary/10 text-primary px-2 py-0.5"
+                    }`}
+                  >
+                    {displayBadge}
                   </span>
                 )}
               </Link>

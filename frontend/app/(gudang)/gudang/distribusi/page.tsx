@@ -62,15 +62,16 @@ export default function GudangDistribusiPage() {
     setRows((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleRowChange = (index: number, field: keyof TransferItemRow, value: any) => {
+  const handleRowChange = (index: number, field: keyof TransferItemRow, value: string | number) => {
     setRows((prev) =>
       prev.map((row, idx) => {
         if (idx !== index) return row;
         if (field === "ingredientId") {
-          const inv = inventory.find((i) => i.id === value);
+          const strVal = String(value);
+          const inv = inventory.find((i) => i.id === strVal);
           return {
             ...row,
-            ingredientId: value,
+            ingredientId: strVal,
             name: inv ? inv.name : row.name,
             unit: inv ? inv.unit : row.unit,
           };
@@ -214,15 +215,17 @@ export default function GudangDistribusiPage() {
 
       {/* Filter Tabs */}
       <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-outline-variant/30">
-        {[
-          { key: "all", label: `Semua DO (${transfers.length})` },
-          { key: "shipping", label: `Dalam Perjalanan (${inTransitCount})` },
-          { key: "received", label: `Selesai Diterima (${receivedCount})` },
-        ].map((tab) => (
+        {(
+          [
+            { key: "all", label: `Semua DO (${transfers.length})` },
+            { key: "shipping", label: `Dalam Perjalanan (${inTransitCount})` },
+            { key: "received", label: `Selesai Diterima (${receivedCount})` },
+          ] as const
+        ).map((tab) => (
           <button
             key={tab.key}
             type="button"
-            onClick={() => setFilterTab(tab.key as any)}
+            onClick={() => setFilterTab(tab.key)}
             className={`px-4 py-2 rounded-xl text-label-md font-bold transition-colors cursor-pointer ${
               filterTab === tab.key
                 ? "bg-primary text-white shadow-sm"

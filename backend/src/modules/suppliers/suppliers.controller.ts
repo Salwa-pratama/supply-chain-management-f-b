@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { ServiceResponse } from "../../common/models/service_response";
 import { SuppliersService } from "./suppliers.service";
-import { CreateSupplierItemDto } from "./dto/create-supplier-item.dto";
+import { CreateSupplierItemDto, UpdateSupplierItemDto } from "./dto/create-supplier-item.dto";
 
 @ApiTags("Suppliers")
 @Controller("suppliers")
@@ -59,5 +59,26 @@ export class SuppliersController {
   ) {
     const data = await this.suppliersService.addSupplierItem(dto, userId);
     return ServiceResponse.success("Komoditas bahan berhasil ditambahkan ke katalog", data);
+  }
+
+  @Patch("items/:itemId")
+  @ApiOperation({ summary: "Perbarui item katalog pemasok (harga, stok, ketersediaan)" })
+  async updateSupplierItem(
+    @Param("itemId") itemId: string,
+    @Body() dto: UpdateSupplierItemDto,
+    @CurrentUser("id") userId: string
+  ) {
+    const data = await this.suppliersService.updateSupplierItem(itemId, dto, userId);
+    return ServiceResponse.success("Komoditas katalog berhasil diperbarui", data);
+  }
+
+  @Delete("items/:itemId")
+  @ApiOperation({ summary: "Hapus atau nonaktifkan item katalog pemasok" })
+  async deleteSupplierItem(
+    @Param("itemId") itemId: string,
+    @CurrentUser("id") userId: string
+  ) {
+    const data = await this.suppliersService.deleteSupplierItem(itemId, userId);
+    return ServiceResponse.success("Komoditas katalog berhasil dihapus", data);
   }
 }

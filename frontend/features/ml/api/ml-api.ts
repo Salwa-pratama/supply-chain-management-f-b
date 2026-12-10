@@ -4,6 +4,7 @@ import {
   SupplierAlertsResponse,
   MLHealthResponse,
   MLProduct,
+  MLTrainResponse,
 } from "../types/ml.types";
 
 export async function getStockPredictionsApi(
@@ -26,16 +27,16 @@ export async function getMLHealthApi(): Promise<MLHealthResponse> {
   return apiClient<MLHealthResponse>("/ml/health");
 }
 
-export async function triggerMLTrainingApi(nSamples = 2000): Promise<any> {
-  return apiClient<any>("/ml/train", {
+export async function triggerMLTrainingApi(nSamples = 2000): Promise<MLTrainResponse> {
+  return apiClient<MLTrainResponse>("/ml/train", {
     method: "POST",
     body: JSON.stringify({ nSamples }),
   });
 }
 
-export async function regenerateMLDataApi(): Promise<any> {
-  // Backend retrains with ftrain.json synthetic data; regenerate == train ulang.
-  return apiClient<any>("/ml/train", {
+export async function regenerateMLDataApi(): Promise<MLTrainResponse> {
+  // Backend retrains with synthetic data; regenerate == train ulang.
+  return apiClient<MLTrainResponse>("/ml/train", {
     method: "POST",
     body: JSON.stringify({ nSamples: 3000 }),
   });

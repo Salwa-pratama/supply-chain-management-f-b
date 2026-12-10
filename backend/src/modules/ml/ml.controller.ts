@@ -15,17 +15,12 @@ import { ServiceResponse } from "../../common/models/service_response";
 import { MlService } from "./ml.service";
 import {
   StockPredictionRequestDto,
-  BatchStockPredictionResponseDto,
   StockPredictionItemDto,
-  StockPredictionResponseItemDto,
 } from "./dto/stock-prediction.dto";
 import {
   SupplierAlertRequestDto,
-  BatchSupplierAlertResponseDto,
   SupplierAlertItemDto,
-  SupplierAlertResponseItemDto,
 } from "./dto/supplier-alert.dto";
-import { ProductsResponseDto, ProductInfoDto } from "./dto/product.dto";
 
 @ApiTags("ML")
 @Controller("ml")
@@ -65,59 +60,42 @@ export class MlController {
 
   @Post("stock-prediction")
   @ApiOperation({ summary: "Get stock predictions for multiple products" })
-  async predictStock(
-    @Body() dto: StockPredictionRequestDto,
-    @CurrentUser("id") userId: string
-  ) {
+  async predictStock(@Body() dto: StockPredictionRequestDto) {
     const data = await this.mlService.predictStock(dto);
     return ServiceResponse.success("Stock predictions generated", data);
   }
 
   @Post("stock-prediction/single")
   @ApiOperation({ summary: "Get stock prediction for a single product" })
-  async predictSingleStock(
-    @Body() dto: StockPredictionItemDto,
-    @CurrentUser("id") userId: string
-  ) {
+  async predictSingleStock(@Body() dto: StockPredictionItemDto) {
     const data = await this.mlService.predictSingleStock(dto);
     return ServiceResponse.success("Stock prediction generated", data);
   }
 
   @Post("supplier-alerts")
   @ApiOperation({ summary: "Get supplier risk alerts for multiple suppliers" })
-  async getSupplierAlerts(
-    @Body() dto: SupplierAlertRequestDto,
-    @CurrentUser("id") userId: string
-  ) {
+  async getSupplierAlerts(@Body() dto: SupplierAlertRequestDto) {
     const data = await this.mlService.getSupplierAlerts(dto);
     return ServiceResponse.success("Supplier alerts generated", data);
   }
 
   @Post("supplier-alerts/single")
   @ApiOperation({ summary: "Get supplier risk alert for a single supplier" })
-  async getSingleSupplierAlert(
-    @Body() dto: SupplierAlertItemDto,
-    @CurrentUser("id") userId: string
-  ) {
+  async getSingleSupplierAlert(@Body() dto: SupplierAlertItemDto) {
     const data = await this.mlService.getSingleSupplierAlert(dto);
     return ServiceResponse.success("Supplier alert generated", data);
   }
 
   @Get("products")
   @ApiOperation({ summary: "Get all products with stock info from ML service" })
-  async getProducts(
-    @CurrentUser("id") userId: string
-  ) {
+  async getProducts() {
     const data = await this.mlService.getProducts();
     return ServiceResponse.success("Products retrieved from ML service", data);
   }
 
   @Post("train")
   @ApiOperation({ summary: "Trigger ML model training with synthetic data" })
-  async trainModels(
-    @Body() body: { nSamples?: number },
-    @CurrentUser("id") userId: string
-  ) {
+  async trainModels(@Body() body: { nSamples?: number }) {
     const data = await this.mlService.trainModels(body.nSamples || 2000);
     return ServiceResponse.success("Models trained successfully", data);
   }

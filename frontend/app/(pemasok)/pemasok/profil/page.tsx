@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
-import { useMySupplierProfile, useUpdateSupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
+import {
+  useMySupplierCatalog,
+  useMySupplierProfile,
+  useUpdateSupplierProfile,
+} from "@/features/suppliers/hooks/use-suppliers";
+import { usePurchaseOrders } from "@/features/purchase-orders/hooks/use-purchase-orders";
 
 export default function PemasokProfilPage() {
   const { data: profile, isLoading } = useMySupplierProfile();
+  const { data: catalog = [] } = useMySupplierCatalog();
+  const { data: dbPOs = [] } = usePurchaseOrders();
   const updateProfileMutation = useUpdateSupplierProfile();
 
   const [editOpen, setEditOpen] = useState(false);
@@ -15,14 +22,13 @@ export default function PemasokProfilPage() {
   const [category, setCategory] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (profile) {
-      setName(profile.name || "");
-      setPhone(profile.phone || "");
-      setAddress(profile.address || "");
-      setCategory(profile.category || "Distributor Bahan Baku F&B");
-    }
-  }, [profile]);
+  const openEdit = () => {
+    setName(profile?.name || "");
+    setPhone(profile?.phone || "");
+    setAddress(profile?.address || "");
+    setCategory(profile?.category || "Distributor Bahan Baku F&B");
+    setEditOpen(true);
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -50,10 +56,19 @@ export default function PemasokProfilPage() {
     );
   };
 
-  const supplierName = profile?.name || "PT Tani Makmur Sejahtera";
-  const supplierCategory = profile?.category || "Distributor Bahan Baku F&B Nasional";
-  const supplierPhone = profile?.phone || "+62 811-2345-6789";
-  const supplierAddress = profile?.address || "Kawasan Pergudangan Cilandak No. 18, Jakarta Selatan";
+  const supplierName = profile?.name || "Memuat profil...";
+  const supplierCategory = profile?.category || "Distributor Bahan Baku F&B";
+  const supplierPhone = profile?.phone || "-";
+  const supplierAddress = profile?.address || "-";
+
+  const connectedClientsCount = profile?.businessSuppliers?.length ?? 0;
+  const completedPOs = dbPOs.filter((po) => po.status === "received");
+  const qcPassedCount = dbPOs.filter((po) => po.qcStatus === "passed").length;
+  const qcCheckedCount = dbPOs.filter(
+    (po) => po.qcStatus === "passed" || po.qcStatus === "rejected" || po.qcStatus === "partial"
+  ).length;
+  const qcPct = qcCheckedCount > 0 ? Math.round((qcPassedCount / qcCheckedCount) * 100) : null;
+  const totalRevenue = completedPOs.reduce((sum, p) => sum + Number(p.totalAmount), 0);
 
   return (
     <>
@@ -120,7 +135,7 @@ export default function PemasokProfilPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setEditOpen(true)}
+                onClick={openEdit}
                 className="h-11 px-5 rounded-xl bg-primary text-white hover:bg-[#0D6038] font-label-lg text-label-lg flex items-center gap-2 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">edit_square</span>
@@ -135,8 +150,10 @@ export default function PemasokProfilPage() {
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
             <span className="text-label-md font-label-md text-tertiary">Jaringan Gerai Mitra</span>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-headline-lg font-headline-lg text-[#172033]">1</span>
-              <span className="text-xs text-tertiary font-medium">Brand BAPER F&amp;B</span>
+              <span className="text-headline-lg font-headline-lg text-[#172033]">
+                {connectedClientsCount}
+              </span>
+              <span className="text-xs text-tertiary font-medium">Bisnis F&amp;B Terhubung</span>
             </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
               Mitra Suplai Terdaftar
@@ -144,32 +161,38 @@ export default function PemasokProfilPage() {
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
-            <span className="text-label-md font-label-md text-tertiary">Akurasi &amp; SLA Pemenuhan</span>
+            <span className="text-label-md font-label-md text-tertiary">Kepatuhan Mutu QC</span>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-headline-lg font-headline-lg text-primary">99.4%</span>
-              <span className="text-xs text-tertiary font-medium">Tepat Waktu</span>
+              <span className="text-headline-lg font-headline-lg text-primary">
+                {qcPct !== null ? `${qcPct}%` : "-"}
+              </span>
+              <span className="text-xs text-tertiary font-medium">Lolos Verifikasi</span>
             </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-              SLA Optimal (Target &gt;98%)
+              {completedPOs.length} PO Selesai
             </span>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
-            <span className="text-label-md font-label-md text-tertiary">Kapasitas Gudang Terpakai</span>
+            <span className="text-label-md font-label-md text-tertiary">Katalog Komoditas Aktif</span>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-headline-lg font-headline-lg text-[#172033]">112</span>
-              <span className="text-xs text-tertiary font-medium">Palet dari 160</span>
+              <span className="text-headline-lg font-headline-lg text-[#172033]">
+                {catalog.length}
+              </span>
+              <span className="text-xs text-tertiary font-medium">SKU Tersedia</span>
             </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-              Utilisasi 70% Aman
+              Tersinkron ke Owner
             </span>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
-            <span className="text-label-md font-label-md text-tertiary">Status Sertifikasi Halal &amp; BPOM</span>
-            <div className="mt-2 text-headline-lg font-headline-lg text-primary">Aktif</div>
+            <span className="text-label-md font-label-md text-tertiary">Total Omzet PO Selesai</span>
+            <div className="mt-2 text-headline-lg font-headline-lg text-primary font-mono">
+              Rp {totalRevenue.toLocaleString("id-ID")}
+            </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-              Berlaku s/d Des 2027
+              Database Live BAPER
             </span>
           </div>
         </div>

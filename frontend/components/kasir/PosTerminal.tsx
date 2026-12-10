@@ -12,6 +12,9 @@ import { useCreateOrder } from "@/features/orders/hooks/use-orders";
 import { useCreatePayment } from "@/features/payment/hooks/use-payment";
 import { getPaymentStatusApi } from "@/features/payment/api/payment-api";
 import { ensureSnap } from "@/features/payment/lib/snap";
+import { useActiveUserProfile } from "@/features/auth/hooks/use-auth-user";
+import { useMyBusiness } from "@/features/business/hooks/use-business";
+import { useKasirSettings } from "@/features/kasir-settings/kasir-settings-api";
 import { apiClient } from "@/lib/api-client";
 import type { SnapResult } from "@/features/payment/types/payment.types";
 
@@ -37,8 +40,6 @@ type Receipt = {
 
 const DISCOUNT_RATE = 0.1; // Promo Pagi 10%
 const TAX_RATE = 0.1; // PB1 10%
-const KASIR = "Budi Hartono (Shift Pagi)";
-const OUTLET = "Kopi Kenangan Senopati #04";
 
 const ORDER_TYPES: { id: OrderType; label: string }[] = [
   { id: "dine-in", label: "Makan di Tempat" },
@@ -94,8 +95,17 @@ function noTrx(seq: number) {
 
 export default function PosTerminal() {
   const { data: dbProducts } = useProducts();
+  const activeUser = useActiveUserProfile();
+  const { data: business } = useMyBusiness();
+  const { data: kasirSettings } = useKasirSettings();
   const createOrderMutation = useCreateOrder();
   const createPaymentMutation = useCreatePayment();
+
+  const mainBranch =
+    business?.branches?.find((b) => b.isMain) ?? business?.branches?.[0] ?? null;
+  const kasirDisplayName = activeUser?.name || "Kasir Outlet";
+  const outletDisplayName =
+    kasirSettings?.receiptHeader || mainBranch?.name || business?.name || "Gerai Utama BAPER";
 
   const productCatalog: Product[] = useMemo(() => {
     if (dbProducts && dbProducts.length > 0) {
@@ -180,10 +190,13 @@ export default function PosTerminal() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("baper_held_orders");
-      if (saved) setHeldOrders(JSON.parse(saved));
-    } catch {}
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem("baper_held_orders");
+        if (saved) setHeldOrders(JSON.parse(saved));
+      } catch {}
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1227,11 +1240,10 @@ export default function PosTerminal() {
               <div className="w-[320px] bg-white shadow-md border border-outline-variant/50 p-5 rounded-md font-mono text-[12px] leading-tight text-on-surface">
                 <div className="text-center pb-3 border-b border-dashed border-outline-variant space-y-1">
                   <h4 className="font-bold text-[16px] tracking-wider text-primary">BAPER SCM & POS</h4>
-                  <p className="text-[11px] text-tertiary">{OUTLET}</p>
+                  <p className="text-[11px] text-tertiary">{outletDisplayName}</p>
                   <p className="text-[10px] text-tertiary">
-                    Jl. Senopati Raya No. 42, Kebayoran Baru, Jakarta
+                    {mainBranch?.address || business?.address || "Operasional Retail & F&B Terintegrasi"}
                   </p>
-                  <p className="text-[10px] text-tertiary">Telp: 021-5582910 | SCM ID: SNO-442</p>
                 </div>
                 <div className="py-2.5 border-b border-dashed border-outline-variant text-[11px] space-y-1">
                   <div className="flex justify-between">
@@ -1244,7 +1256,7 @@ export default function PosTerminal() {
                   </div>
                   <div className="flex justify-between">
                     <span>Kasir:</span>
-                    <span>{KASIR}</span>
+                    <span>{kasirDisplayName}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Pelanggan:</span>
@@ -1359,7 +1371,7 @@ export default function PosTerminal() {
                 <div className="text-center py-12 text-tertiary space-y-2">
                   <span className="material-symbols-outlined text-[48px]">playlist_remove</span>
                   <p className="font-semibold text-on-surface">Tidak ada antrean pesanan tersimpan</p>
-                  <p className="text-xs">Klik "Hold Pesanan" pada kasir saat pelanggan ingin menambah pesanan nanti.</p>
+                  <p className="text-xs">Klik &ldquo;Hold Pesanan&rdquo; pada kasir saat pelanggan ingin menambah pesanan nanti.</p>
                 </div>
               ) : (
                 heldOrders.map((h) => (

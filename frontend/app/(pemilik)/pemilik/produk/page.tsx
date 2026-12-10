@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useCreateProduct, useDeleteProduct, useProducts, useUpdateProduct } from "@/features/products/hooks/use-products";
 import { useInventory } from "@/features/inventory/hooks/use-inventory";
+import { useMyBusiness } from "@/features/business/hooks/use-business";
 import { ProductItem } from "@/features/products/types/products.types";
 
 function rupiah(n: number | string) {
@@ -10,6 +11,7 @@ function rupiah(n: number | string) {
 }
 
 export default function PemilikProdukPage() {
+  const { data: business } = useMyBusiness();
   const { data: dbProducts = [], isLoading } = useProducts();
   const { data: dbIngredients = [] } = useInventory();
   const createProductMutation = useCreateProduct();
@@ -204,7 +206,7 @@ export default function PemilikProdukPage() {
             </span>
             <span className="text-tertiary text-xs">•</span>
             <span className="text-body-sm text-tertiary font-body-sm">
-              Kopi Kenangan Senopati #04
+              {business?.name || "Outlet Utama"}
             </span>
           </div>
           <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -248,30 +250,47 @@ export default function PemilikProdukPage() {
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
-          <span className="text-label-md font-label-md text-tertiary">Rata-rata Margin Profit</span>
-          <div className="mt-2 text-headline-lg font-headline-lg text-primary">64.5%</div>
+          <span className="text-label-md font-label-md text-tertiary">Menu Terhubung Resep BOM</span>
+          <div className="mt-2 text-headline-lg font-headline-lg text-primary">
+            {isLoading || dbProducts.length === 0
+              ? "0%"
+              : `${Math.round(
+                  (dbProducts.filter((p) => (p.productIngredients?.length || 0) > 0).length /
+                    dbProducts.length) *
+                    100
+                )}%`}
+          </div>
           <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-            Target HPP Tercapai
+            {dbProducts.filter((p) => (p.productIngredients?.length || 0) > 0).length} dari{" "}
+            {dbProducts.length} Menu Punya BOM
           </span>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
           <span className="text-label-md font-label-md text-tertiary">Menu Unggulan</span>
           <div className="mt-2 text-headline-lg font-headline-lg text-[#172033] truncate">
-            {dbProducts[0]?.name || "Aren Latte"}
+            {dbProducts[0]?.name || "-"}
           </div>
           <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-            Top Performer
+            Katalog Aktif Kasir
           </span>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
           <span className="text-label-md font-label-md text-tertiary">Menu Non-Aktif / Habis</span>
           <div className="mt-2 text-headline-lg font-headline-lg text-primary">
-            {isLoading ? "..." : `${dbProducts.filter((p) => !p.isAvailable).length} Menu`}
+            {isLoading
+              ? "..."
+              : `${dbProducts.filter((p) => !getPortionCapacity(p).isAvailable).length} Menu`}
           </div>
           <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-            Kesiapan Stok 100%
+            {isLoading || dbProducts.length === 0
+              ? "Kesiapan 0%"
+              : `Kesiapan Menu ${Math.round(
+                  (dbProducts.filter((p) => getPortionCapacity(p).isAvailable).length /
+                    dbProducts.length) *
+                    100
+                )}%`}
           </span>
         </div>
       </div>

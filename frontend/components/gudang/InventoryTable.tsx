@@ -8,21 +8,26 @@ const STATUS: Record<StatusStok, { label: string; badge: string; dot: string }> 
   safe: {
     label: "Stok Aman",
     badge:
-      "inline-flex items-center gap-1 px-3 py-1 rounded-full text-label-sm font-label-sm bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/30 font-semibold",
+      "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-[#E8F3EC] text-[#137A48] border border-[#137A48]/30 font-semibold whitespace-nowrap",
     dot: "w-1.5 h-1.5 rounded-full bg-[#137A48]",
   },
   warning: {
     label: "Stok Menipis",
     badge:
-      "inline-flex items-center gap-1 px-3 py-1 rounded-full text-label-sm font-label-sm bg-[#FFF9E6] text-[#B7791F] border border-[#B7791F]/30 font-semibold",
+      "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-[#FFF9E6] text-[#B7791F] border border-[#B7791F]/30 font-semibold whitespace-nowrap",
     dot: "w-1.5 h-1.5 rounded-full bg-[#D99A25]",
   },
   empty: {
     label: "Stok Habis",
     badge:
-      "inline-flex items-center gap-1 px-3 py-1 rounded-full text-label-sm font-label-sm bg-[#FDF2F2] text-error border border-error/30 font-bold",
+      "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-[#FDF2F2] text-error border border-error/30 font-bold whitespace-nowrap",
     dot: "w-1.5 h-1.5 rounded-full bg-error",
   },
+};
+
+type InventoryRow = Omit<ItemGudang, "kategori" | "vendorKey"> & {
+  kategori: string;
+  vendorKey: string;
 };
 
 type Aksi = {
@@ -30,54 +35,58 @@ type Aksi = {
   onPO: (nama: string) => void;
 };
 
-function BarisInventaris({ r, onOpname, onPO }: { r: ItemGudang } & Aksi) {
+function BarisInventaris({ r, onOpname, onPO }: { r: InventoryRow } & Aksi) {
   const habis = r.status === "empty";
   const st = STATUS[r.status];
   return (
     <tr
       className={
         habis
-          ? "bg-[#FDF2F2]/40 hover:bg-[#FDF2F2]/70 transition-colors h-14"
-          : "hover:bg-[#F9FBFA] transition-colors h-14"
+          ? "bg-[#FDF2F2]/40 hover:bg-[#FDF2F2]/70 transition-colors"
+          : "hover:bg-[#F9FBFA] transition-colors"
       }
     >
       <td
         className={
           habis
-            ? "px-5 py-3 font-mono font-semibold text-error text-body-sm"
-            : "px-5 py-3 font-mono font-semibold text-primary text-body-sm"
+            ? "px-3.5 py-2.5 font-mono font-semibold text-error text-[11px] whitespace-nowrap"
+            : "px-3.5 py-2.5 font-mono font-semibold text-primary text-[11px] whitespace-nowrap"
         }
       >
         {r.sku}
       </td>
-      <td className="px-5 py-3">
+      <td className="px-3.5 py-2.5">
         <div
-          className={habis ? "font-bold text-error flex items-center gap-1.5" : "font-bold text-on-surface"}
+          className={
+            habis
+              ? "text-[13px] font-bold text-error flex items-center gap-1"
+              : "text-[13px] font-semibold text-on-surface"
+          }
         >
           <span>{r.name}</span>
-          {habis && <span className="material-symbols-outlined text-[16px]">priority_high</span>}
+          {habis && <span className="material-symbols-outlined text-[15px]">priority_high</span>}
         </div>
-        <div className="text-body-sm font-body-sm text-tertiary">{r.sub}</div>
+        <div className="text-[11px] text-tertiary">{r.sub}</div>
       </td>
-      <td className="px-5 py-3">
-        <span className="inline-flex px-2.5 py-0.5 rounded-full text-label-sm font-label-sm bg-surface-container-low text-on-surface-variant font-medium">
+      <td className="px-3.5 py-2.5 whitespace-nowrap">
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] bg-surface-container-low text-on-surface-variant font-medium">
           {r.kategoriLabel}
         </span>
       </td>
-      <td className="px-5 py-3 text-body-sm font-body-sm text-[#172033]">{r.vendor}</td>
-      <td className={`px-5 py-3 text-right ${r.stokCls}`}>{r.stok}</td>
-      <td className="px-5 py-3 text-right text-tertiary text-body-sm">{r.min}</td>
-      <td className="px-5 py-3">
-        <span className="inline-flex items-center gap-1 text-body-sm text-tertiary">
+      <td className="px-3.5 py-2.5 text-[12px] text-[#172033]">{r.vendor}</td>
+      <td className={`px-3.5 py-2.5 text-right text-[13px] whitespace-nowrap ${r.stokCls}`}>{r.stok}</td>
+      <td className="px-3.5 py-2.5 text-right text-tertiary text-[12px] whitespace-nowrap">{r.min}</td>
+      <td className="px-3.5 py-2.5 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1 text-[12px] text-tertiary">
           <span className={r.lokIconCls}>{r.lokIcon}</span> {r.lokasi}
         </span>
       </td>
-      <td className="px-5 py-3 text-center">
+      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
         <span className={st.badge}>
           <span className={st.dot} /> {st.label}
         </span>
       </td>
-      <td className="px-5 py-3 text-center">
+      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
         <div className="flex items-center justify-center gap-1.5">
           <button
             type="button"
@@ -131,21 +140,22 @@ export default function InventoryTable({ onOpname, onPO, onAdd }: Aksi & { onAdd
   const [status, setStatus] = useState("all");
   const [pemasok, setPemasok] = useState("all");
 
-  const inventoryList: ItemGudang[] = useMemo(() => {
+  const inventoryList: InventoryRow[] = useMemo(() => {
     if (dbItems && dbItems.length > 0) {
       return dbItems.map((item, idx) => {
         const isWarning = item.status === "menipis";
         const isEmpty = item.status === "kritis" || Number(item.stock) <= 0;
         const currentStatus: StatusStok = isEmpty ? "empty" : isWarning ? "warning" : "safe";
         const cat = (item.category?.toLowerCase() || "minuman") as ItemGudang["kategori"];
+        const vendorName = item.preferredSupplier?.name || "Belum Ditentukan";
         return {
           sku: `SKU-BPR-${String(idx + 1).padStart(3, "0")}`,
           name: item.name,
           sub: `Bahan Baku - Satuan ${item.unit}`,
           kategori: cat,
           kategoriLabel: item.category ? item.category.charAt(0).toUpperCase() + item.category.slice(1) : "Bahan",
-          vendor: item.preferredSupplier?.name || "PT Tani Makmur Sejahtera",
-          vendorKey: "tani",
+          vendor: vendorName,
+          vendorKey: vendorName,
           stok: `${Number(item.stock).toLocaleString("id-ID")} ${item.unit}`,
           stokCls: isEmpty ? "font-bold text-error" : isWarning ? "font-bold text-[#B7791F]" : "font-bold text-primary",
           min: `${Number(item.minStock).toLocaleString("id-ID")} ${item.unit}`,
@@ -169,20 +179,25 @@ export default function InventoryTable({ onOpname, onPO, onAdd }: Aksi & { onAdd
         (!q || [r.sku, r.name, r.sub, r.vendor].some((t) => t.toLowerCase().includes(q))),
     );
   }, [cari, kategori, status, pemasok, inventoryList]);
+  const vendorOptions = useMemo(
+    () => Array.from(new Set(inventoryList.map((i) => i.vendor).filter(Boolean))),
+    [inventoryList]
+  );
+
   const label = rows.length === 0 ? "0" : `1 - ${rows.length}`;
 
   return (
-    <div className="bg-white rounded-[20px] border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] overflow-hidden">
+    <div className="bg-white rounded-2xl border border-[#94B9A9]/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)] overflow-hidden">
       {/* Toolbar Filter & Search */}
-      <div className="p-5 border-b border-outline-variant/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
+      <div className="p-4 border-b border-outline-variant/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
           {/* Search Item */}
-          <div className="relative w-full sm:w-64">
-            <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-outline text-[18px]">
+          <div className="relative w-full sm:w-56">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[17px]">
               search
             </span>
             <input
-              className="w-full bg-[#FFFFFF] border border-[#94B9A9]/60 rounded-xl pl-10 pr-3 py-2 text-body-sm font-body-sm focus:border-primary-container focus:ring-2 focus:ring-[#137A48]/15 outline-none placeholder:text-[#7B8794]"
+              className="w-full bg-[#FFFFFF] border border-[#94B9A9]/60 rounded-xl pl-9 pr-3 py-1.5 text-[12px] focus:border-primary-container focus:ring-2 focus:ring-[#137A48]/15 outline-none placeholder:text-[#7B8794]"
               placeholder="Cari nama barang / SKU..."
               type="text"
               value={cari}
@@ -190,26 +205,27 @@ export default function InventoryTable({ onOpname, onPO, onAdd }: Aksi & { onAdd
             />
           </div>
           {/* Kategori Filter */}
-          <div className="flex items-center gap-2">
-            <label className="text-label-sm font-label-sm text-[#7B8794] hidden sm:inline">Kategori:</label>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[11px] text-[#7B8794] hidden sm:inline">Kategori:</label>
             <select
-              className="bg-white border border-[#94B9A9]/60 rounded-xl px-3 py-2 text-body-sm font-body-sm text-on-surface focus:border-primary-container outline-none"
+              className="bg-white border border-[#94B9A9]/60 rounded-xl px-2.5 py-1.5 text-[12px] text-on-surface focus:border-primary-container outline-none"
               value={kategori}
               onChange={(e) => setKategori(e.target.value)}
             >
               <option value="all">Semua Kategori</option>
               <option value="makanan">Bahan Makanan</option>
               <option value="minuman">Bahan Minuman</option>
-              <option value="pendukung">Bahan Pendukung</option>
-              <option value="kemasan">Kemasan</option>
-              <option value="operasional">Operasional</option>
+              <option value="coffee">Coffee</option>
+              <option value="dairy">Dairy</option>
+              <option value="flavor">Flavor</option>
+              <option value="packaging">Packaging</option>
             </select>
           </div>
           {/* Status Stok Filter */}
-          <div className="flex items-center gap-2">
-            <label className="text-label-sm font-label-sm text-[#7B8794] hidden sm:inline">Status:</label>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[11px] text-[#7B8794] hidden sm:inline">Status:</label>
             <select
-              className="bg-white border border-[#94B9A9]/60 rounded-xl px-3 py-2 text-body-sm font-body-sm text-on-surface focus:border-primary-container outline-none"
+              className="bg-white border border-[#94B9A9]/60 rounded-xl px-2.5 py-1.5 text-[12px] text-on-surface focus:border-primary-container outline-none"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
             >
@@ -220,46 +236,47 @@ export default function InventoryTable({ onOpname, onPO, onAdd }: Aksi & { onAdd
             </select>
           </div>
           {/* Pemasok Filter */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <select
-              className="bg-white border border-[#94B9A9]/60 rounded-xl px-3 py-2 text-body-sm font-body-sm text-on-surface focus:border-primary-container outline-none"
+              className="bg-white border border-[#94B9A9]/60 rounded-xl px-2.5 py-1.5 text-[12px] text-on-surface focus:border-primary-container outline-none"
               value={pemasok}
               onChange={(e) => setPemasok(e.target.value)}
             >
               <option value="all">Semua Pemasok Mitra</option>
-              <option value="tani">PT Tani Makmur Sejahtera</option>
-              <option value="dairy">CV Dairy Makmur Sentosa</option>
-              <option value="toffin">PT Toffin Indonesia</option>
-              <option value="kemasan">Sentra Kemasan Food-grade</option>
+              {vendorOptions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
             </select>
           </div>
         </div>
         {/* Add Item CTA */}
         <button
-          className="shrink-0 bg-primary-container hover:bg-[#0D6038] text-white px-4 py-2 rounded-xl text-label-md font-label-md font-semibold flex items-center gap-2 shadow-sm transition-all duration-150 active:scale-[0.98]"
+          className="shrink-0 bg-primary-container hover:bg-[#0D6038] text-white px-3.5 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 shadow-sm transition-all duration-150 active:scale-[0.98]"
           onClick={onAdd}
         >
-          <span className="material-symbols-outlined text-[18px]">add_box</span>
+          <span className="material-symbols-outlined text-[16px]">add_box</span>
           <span>+ Tambah Barang Baru</span>
         </button>
       </div>
       {/* Responsive Data Table */}
       <div className="overflow-x-auto custom-scrollbar">
-        <table className="w-full text-left border-collapse min-w-[980px]">
+        <table className="w-full text-left border-collapse min-w-[920px]">
           <thead>
-            <tr className="bg-[#F5F8F6] text-[#7B8794] text-label-sm font-label-sm uppercase tracking-wider h-11 border-b border-outline-variant/30">
-              <th className="px-5 py-3 font-semibold">Kode Barang</th>
-              <th className="px-5 py-3 font-semibold">Nama Barang & Spesifikasi</th>
-              <th className="px-5 py-3 font-semibold">Kategori</th>
-              <th className="px-5 py-3 font-semibold">Pemasok Utama</th>
-              <th className="px-5 py-3 font-semibold text-right">Stok Fisik</th>
-              <th className="px-5 py-3 font-semibold text-right">Batas Min.</th>
-              <th className="px-5 py-3 font-semibold">Lokasi Gudang</th>
-              <th className="px-5 py-3 font-semibold text-center">Status</th>
-              <th className="px-5 py-3 font-semibold text-center">Aksi Cepat</th>
+            <tr className="bg-[#F5F8F6] text-[#7B8794] text-[11px] uppercase tracking-wider h-10 border-b border-outline-variant/30">
+              <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Kode Barang</th>
+              <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Nama Barang</th>
+              <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Kategori</th>
+              <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Pemasok Utama</th>
+              <th className="px-3.5 py-2.5 font-semibold text-right whitespace-nowrap">Stok Fisik</th>
+              <th className="px-3.5 py-2.5 font-semibold text-right whitespace-nowrap">Batas Min.</th>
+              <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Lokasi</th>
+              <th className="px-3.5 py-2.5 font-semibold text-center whitespace-nowrap">Status</th>
+              <th className="px-3.5 py-2.5 font-semibold text-center whitespace-nowrap">Aksi Cepat</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-outline-variant/20 text-body-md font-body-md">
+          <tbody className="divide-y divide-outline-variant/20 text-[12.5px]">
             {/* Row 1: Biji Kopi Arabika Lintong (Menipis) */}
             {/* Row 2: Susu Segar Pasteurisasi (Aman) */}
             {/* Row 3: Sirup Karamel Monin (Menipis) */}
@@ -280,30 +297,13 @@ export default function InventoryTable({ onOpname, onPO, onAdd }: Aksi & { onAdd
           </tbody>
         </table>
       </div>
-      {/* Pagination & Summary Footer */}
-      <div className="p-4 bg-[#F5F8F6]/60 border-t border-outline-variant/25 flex flex-col sm:flex-row items-center justify-between gap-3 text-body-sm font-body-sm text-tertiary">
+      {/* Summary Footer */}
+      <div className="px-4 py-3 bg-[#F5F8F6]/60 border-t border-outline-variant/25 flex items-center justify-between text-[12px] text-tertiary">
         <div>
           Menampilkan <span className="font-bold text-on-surface">{label}</span> dari{" "}
           <span className="font-bold text-on-surface">{inventoryList.length}</span> jenis persediaan gudang
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            className="px-3 py-1.5 rounded-lg border border-[#94B9A9]/50 bg-white hover:bg-surface-container-low transition-colors disabled:opacity-50"
-            disabled
-          >
-            Sebelumnya
-          </button>
-          <span className="px-3 py-1 rounded-lg bg-primary-container text-white font-semibold">1</span>
-          <button className="px-3 py-1.5 rounded-lg border border-[#94B9A9]/50 bg-white hover:bg-[#E8F3EC] hover:text-primary transition-colors">
-            2
-          </button>
-          <button className="px-3 py-1.5 rounded-lg border border-[#94B9A9]/50 bg-white hover:bg-[#E8F3EC] hover:text-primary transition-colors">
-            3
-          </button>
-          <button className="px-3 py-1.5 rounded-lg border border-[#94B9A9]/50 bg-white hover:bg-surface-container-low transition-colors">
-            Selanjutnya
-          </button>
-        </div>
+        <span className="text-[11px] font-medium text-primary">Sinkronisasi real-time aktif</span>
       </div>
     </div>
   );

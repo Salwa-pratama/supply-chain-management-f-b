@@ -2,12 +2,17 @@
 
 import PemasokTopbar from "@/components/pemasok/PemasokTopbar";
 import { usePurchaseOrders } from "@/features/purchase-orders/hooks/use-purchase-orders";
+import { useMySupplierProfile } from "@/features/suppliers/hooks/use-suppliers";
 
 export default function PemasokPengirimanPage() {
+  const { data: profile } = useMySupplierProfile();
   const { data: dbPOs = [], isLoading } = usePurchaseOrders();
 
   const shippedOrders = dbPOs.filter((po) => po.status === "shipped");
   const receivedOrders = dbPOs.filter((po) => po.status === "received");
+  const totalDeliveries = shippedOrders.length + receivedOrders.length;
+  const completionPct =
+    totalDeliveries > 0 ? Math.round((receivedOrders.length / totalDeliveries) * 100) : 0;
 
   return (
     <>
@@ -22,7 +27,7 @@ export default function PemasokPengirimanPage() {
               </span>
               <span className="text-tertiary text-xs">•</span>
               <span className="text-body-sm text-tertiary font-body-sm">
-                PT Tani Makmur Sejahtera
+                {profile?.name || "Mitra Pemasok"}
               </span>
             </div>
             <h1 className="text-headline-lg font-headline-lg text-[#172033]">
@@ -57,10 +62,12 @@ export default function PemasokPengirimanPage() {
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-outline-variant/35 shadow-[0_4px_20px_-2px_rgba(23,32,51,0.04)]">
-            <span className="text-label-md font-label-md text-tertiary">Ketepatan Waktu</span>
-            <div className="mt-2 text-headline-lg font-headline-lg text-primary">100%</div>
+            <span className="text-label-md font-label-md text-tertiary">Rasio Penerimaan</span>
+            <div className="mt-2 text-headline-lg font-headline-lg text-primary">
+              {totalDeliveries > 0 ? `${completionPct}%` : "-"}
+            </div>
             <span className="inline-block mt-2 text-[11px] font-semibold text-primary bg-[#E8F3EC] px-2 py-0.5 rounded-full">
-              Sesuai Jadwal PO
+              {receivedOrders.length} dari {totalDeliveries} Pengiriman
             </span>
           </div>
 
@@ -116,10 +123,10 @@ export default function PemasokPengirimanPage() {
                           </span>
                         </div>
                         <p className="text-body-sm font-semibold text-on-surface mt-1">
-                          Tujuan: {po.business?.name || "BAPER Central Hub"}
+                          Tujuan: {po.business?.name || "Outlet Mitra"}
                         </p>
                         <div className="text-xs text-tertiary mt-0.5">
-                          Alamat: {po.business?.address || "Gudang Utama BAPER, Cilandak"}
+                          Alamat: {po.business?.address || "Alamat gerai mitra"}
                         </div>
                       </div>
 
@@ -135,7 +142,7 @@ export default function PemasokPengirimanPage() {
                       <div className="p-3 rounded-xl bg-[#F5F8F6] border border-outline-variant/30">
                         <span className="text-xs text-tertiary font-bold uppercase">Armada &amp; Driver:</span>
                         <div className="font-semibold text-on-surface text-xs mt-0.5">
-                          {po.driverInfo || "Armada Pemasok (B 8821 QC)"}
+                          {po.driverInfo || "Armada Logistik Mitra"}
                         </div>
                       </div>
                       <div className="p-3 rounded-xl bg-[#F5F8F6] border border-outline-variant/30">
