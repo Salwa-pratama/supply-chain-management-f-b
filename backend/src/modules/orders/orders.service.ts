@@ -362,10 +362,15 @@ export class OrdersService {
     paymentMethod: string;
     paidAmount: number;
   }, userId: string) {
-    const businessId = await this.businessService.getBusinessForUser(userId);
+    // Webhook Midtrans memanggil dengan userId "system" (tanpa sesi login),
+    // jadi scope bisnis dilewati untuk jalur tersebut.
+    const isSystem = userId === "system";
+    const businessId = isSystem
+      ? undefined
+      : await this.businessService.getBusinessForUser(userId);
 
     const order = await this.prisma.order.findFirst({
-      where: { id: orderId, businessId },
+      where: businessId ? { id: orderId, businessId } : { id: orderId },
       include: { orderItems: true },
     });
 
@@ -375,6 +380,12 @@ export class OrdersService {
 
     if (order.paymentStatus === "success") {
       // Already processed
+      if (isSystem) {
+        return this.prisma.order.findUnique({
+          where: { id: orderId },
+          include: ORDER_INCLUDE,
+        });
+      }
       return this.findOne(orderId, userId);
     }
 
@@ -430,7 +441,8 @@ export class OrdersService {
           await tx.stockMovement.create({
             data: {
               ingredientId,
-              createdById: userId,
+              // "system" bukan user valid; pakai pembuat order atau null.
+              createdById: isSystem ? order.createdById ?? null : userId,
               type: "out",
               qty: entry.usage,
               referenceId: `ORDER: ${order.id.slice(0, 8)}`,
@@ -486,10 +498,13 @@ export class OrdersService {
     midtransOrderId: string;
     failureReason?: string;
   }, userId: string) {
-    const businessId = await this.businessService.getBusinessForUser(userId);
+    const isSystem = userId === "system";
+    const businessId = isSystem
+      ? undefined
+      : await this.businessService.getBusinessForUser(userId);
 
     const order = await this.prisma.order.findFirst({
-      where: { id: orderId, businessId },
+      where: businessId ? { id: orderId, businessId } : { id: orderId },
     });
 
     if (!order) {

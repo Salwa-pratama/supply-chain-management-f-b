@@ -274,13 +274,15 @@ model StockMovement {
 // ==========================================
 
 model Supplier {
-  id        String   @id @default(uuid())
-  userId    String?  @unique @map("user_id")
-  name      String
-  category  String?
-  phone     String?
-  address   String?  @db.Text
-  isActive  Boolean  @default(true) @map("is_active")
+  id           String   @id @default(uuid())
+  userId       String?  @unique @map("user_id")
+  name         String
+  category     String?
+  reliability  Float    @default(0.9) @map("reliability") // 0-1 supplier reliability score
+  leadTimeDays Int      @default(3) @map("lead_time_days") // Average lead time in days
+  phone        String?
+  address      String?  @db.Text
+  isActive     Boolean  @default(true) @map("is_active")
 
   // Relations
   user                 User?               @relation(fields: [userId], references: [id], onDelete: SetNull)

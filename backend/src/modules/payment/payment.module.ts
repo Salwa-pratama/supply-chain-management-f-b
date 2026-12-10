@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { HttpModule } from "@nestjs/axios";
 import { PaymentService } from "./payment.service";
 import { PaymentController } from "./payment.controller";
+import { OrdersModule } from "../orders/orders.module";
 
 @Module({
   imports: [
@@ -9,6 +10,7 @@ import { PaymentController } from "./payment.controller";
       timeout: 30000,
       maxRedirects: 5,
     }),
+    OrdersModule,
   ],
   controllers: [PaymentController],
   providers: [PaymentService],

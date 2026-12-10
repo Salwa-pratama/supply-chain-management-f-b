@@ -10,6 +10,7 @@ import axios, { AxiosInstance } from "axios";
 
 import { CreatePaymentDto, SnapTransactionResponseDto } from "./dto/create-payment.dto";
 import { MidtransNotificationDto, PaymentStatusDto } from "./dto/notification.dto";
+import { OrdersService } from "../orders/orders.service";
 
 @Injectable()
 export class PaymentService implements OnModuleInit {
@@ -21,7 +22,10 @@ export class PaymentService implements OnModuleInit {
   private readonly snapUrl: string;
   private httpClient: AxiosInstance;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly ordersService: OrdersService
+  ) {
     this.isProduction = this.configService.get<string>("NODE_ENV") === "production";
     this.serverKey = this.configService.get<string>("MIDTRANS_SERVER_KEY") || "";
     this.clientKey = this.configService.get<string>("MIDTRANS_CLIENT_KEY") || "";
@@ -73,8 +77,10 @@ export class PaymentService implements OnModuleInit {
       throw new BadRequestException("Midtrans configuration is missing");
     }
 
-    const orderId = `ORDER-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    
+    // Gunakan ID order lokal sebagai order_id Midtrans agar webhook
+    // (yang hanya mengirim order_id) bisa memetakan kembali ke Order di DB.
+    const orderId = dto.orderId;
+
     const snapPayload = {
       transaction_details: {
         order_id: orderId,
@@ -93,9 +99,9 @@ export class PaymentService implements OnModuleInit {
         name: `Product ${item.productId}`,
       })) || [],
       callbacks: {
-        finish: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/finish`,
-        error: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/error`,
-        pending: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/pending`,
+        finish: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/kasir/riwayat`,
+        error: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/kasir`,
+        pending: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/kasir/riwayat`,
       },
       expiry: {
         start_time: new Date().toISOString().replace("T", " ").split(".")[0],
@@ -146,7 +152,45 @@ export class PaymentService implements OnModuleInit {
 
     this.logger.log(`Received notification for order ${notification.order_id}: ${notification.transaction_status}`);
 
-    return this.mapToPaymentStatus(notification);
+    const paymentStatus = this.mapToPaymentStatus(notification);
+    const isSuccess = this.isPaymentSuccessful(paymentStatus);
+    const paymentStatusString = this.getPaymentStatusFromTransaction(
+      paymentStatus.transactionStatus,
+      paymentStatus.fraudStatus
+    );
+
+    // Extract order ID from Midtrans order_id (format: ORDER-timestamp-random)
+    const orderId = paymentStatus.orderId;
+
+    try {
+      if (isSuccess && paymentStatusString === "paid") {
+        // Payment successful - update order with payment info and process inventory
+        await this.ordersService.handlePaymentSuccess(orderId, {
+          midtransTransactionId: paymentStatus.midtransTransactionId,
+          midtransOrderId: notification.order_id,
+          paymentMethod: paymentStatus.paymentType,
+          paidAmount: paymentStatus.grossAmount,
+        }, "system"); // Using "system" as userId for webhook
+        this.logger.log(`Order ${orderId} payment success processed`);
+      } else if (!isSuccess && (paymentStatusString === "failed" || paymentStatusString === "expired")) {
+        // Payment failed/expired - update order payment status
+        await this.ordersService.handlePaymentFailure(orderId, {
+          midtransTransactionId: paymentStatus.midtransTransactionId,
+          midtransOrderId: notification.order_id,
+          failureReason: `${paymentStatus.transactionStatus}:${paymentStatus.fraudStatus}`,
+        }, "system");
+        this.logger.log(`Order ${orderId} payment failure processed`);
+      } else {
+        // Pending or other status - just log
+        this.logger.log(`Order ${orderId} payment status: ${paymentStatusString}`);
+      }
+    } catch (error) {
+      const err = error as Error;
+      this.logger.error(`Failed to update order ${orderId} from webhook: ${err.message}`);
+      // Don't throw here - Midtrans expects 200 OK for webhook
+    }
+
+    return paymentStatus;
   }
 
   private mapToPaymentStatus(data: MidtransNotificationDto): PaymentStatusDto {
