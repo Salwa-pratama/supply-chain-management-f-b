@@ -107,14 +107,18 @@ export class PaymentService implements OnModuleInit {
         pending: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/kasir/riwayat`,
       },
       expiry: {
-        start_time: new Date().toISOString().replace("T", " ").split(".")[0],
+        // Midtrans butuh format yyyy-MM-dd hh:mm:ss Z (mis. 2020-06-09 15:07:00 +0700).
+        start_time: new Date(Date.now() + 7 * 60 * 60 * 1000)
+          .toISOString()
+          .replace("T", " ")
+          .replace(/\.\d+Z$/, " +0700"),
         unit: "minutes",
         duration: 30,
       },
     };
 
     try {
-      const response = await this.httpClient.post("/v2/token", snapPayload);
+      const response = await this.httpClient.post(this.snapUrl, snapPayload);
 
       // Midtrans membalas HTTP 200 walau kredensial salah; cek status_code/body.
       const token = response.data?.token;
@@ -137,7 +141,9 @@ export class PaymentService implements OnModuleInit {
       this.logger.error(`Failed to create Snap transaction: ${err.message}`);
       if (err.response?.data) {
         throw new BadRequestException(
-          err.response.data.error_messages?.join(", ") || "Failed to create payment transaction"
+          err.response.data.error_messages?.join(", ") ||
+            err.response.data.status_message ||
+            "Failed to create payment transaction"
         );
       }
       throw new BadRequestException("Failed to create payment transaction");
