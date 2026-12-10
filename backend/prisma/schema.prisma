@@ -160,20 +160,23 @@ model Product {
 }
 
 model Order {
-  id             String   @id @default(uuid())
-  businessId     String   @map("business_id")
-  customerId     String?  @map("customer_id")
-  createdById    String?  @map("created_by_id")
-  source         String   @default("kasir") // web, kasir
-  orderType      String   @default("dine-in") @map("order_type") // dine-in, takeaway, delivery
-  totalAmount    Decimal  @map("total_amount") @db.Decimal(12, 2)
-  discountAmount Decimal? @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  taxAmount      Decimal? @default(0) @map("tax_amount") @db.Decimal(12, 2)
-  paymentMethod  String?  @default("cash") @map("payment_method") // cash, qris, edc
-  paidAmount     Decimal? @default(0) @map("paid_amount") @db.Decimal(12, 2)
-  changeAmount   Decimal? @default(0) @map("change_amount") @db.Decimal(12, 2)
-  status         String   @default("pending") // pending, paid, preparing, completed, cancelled
-  createdAt      DateTime @default(now()) @map("created_at")
+  id                   String   @id @default(uuid())
+  businessId           String   @map("business_id")
+  customerId           String?  @map("customer_id")
+  createdById          String?  @map("created_by_id")
+  source               String   @default("kasir") // web, kasir
+  orderType            String   @default("dine-in") @map("order_type") // dine-in, takeaway, delivery
+  totalAmount          Decimal  @map("total_amount") @db.Decimal(12, 2)
+  discountAmount       Decimal? @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxAmount            Decimal? @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  paymentMethod        String?  @default("cash") @map("payment_method") // cash, qris, edc
+  paidAmount           Decimal? @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  changeAmount         Decimal? @default(0) @map("change_amount") @db.Decimal(12, 2)
+  status               String   @default("pending") // pending, paid, preparing, completed, cancelled
+  paymentStatus        String?  @default("pending") @map("payment_status") // pending, success, failed, expired
+  midtransOrderId      String?  @map("midtrans_order_id")
+  midtransTransactionId String? @map("midtrans_transaction_id")
+  createdAt            DateTime @default(now()) @map("created_at")
 
   // Relations
   business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)

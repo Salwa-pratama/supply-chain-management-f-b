@@ -13,6 +13,8 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { UsersModule } from './modules/users/users.module';
 import { ProductionModule } from './modules/production/production.module';
 import { DistributionModule } from './modules/distribution/distribution.module';
+import { MlModule } from './modules/ml/ml.module';
+import { PaymentModule } from './modules/payment/payment.module';
 
 @Module({
   imports: [
@@ -28,6 +30,8 @@ import { DistributionModule } from './modules/distribution/distribution.module';
     UsersModule,
     ProductionModule,
     DistributionModule,
+    MlModule,
+    PaymentModule,
   ],
   controllers: [AppController],
   providers: [AppService],
