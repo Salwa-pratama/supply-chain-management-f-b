@@ -1,6 +1,6 @@
 import type { NavGroup } from "@/components/layout/SidebarNav";
 
-export type DashboardRole = "admin" | "pemilik" | "gudang" | "pemasok";
+export type DashboardRole = "admin" | "pemilik" | "gudang" | "pemasok" | "kasir";
 
 export interface NavItemConfig {
   label: string;
@@ -151,9 +151,33 @@ export const DASHBOARD_NAV_CONFIG: Record<DashboardRole, DashboardConfig> = {
       },
     ],
   },
+
+  kasir: {
+    role: "kasir",
+    portalTitle: "Portal Kasir & POS",
+    homeUrl: "/kasir",
+    quickAction: {
+      label: "Transaksi Baru",
+      icon: "add_shopping_cart",
+      href: "/kasir",
+    },
+    helpText: "Bantuan Kasir POS",
+    groups: [
+      {
+        title: "Operasional Kasir",
+        items: [
+          { label: "POS Terminal", href: "/kasir", icon: "point_of_sale" },
+          { label: "Riwayat Transaksi", href: "/kasir/riwayat", icon: "history" },
+          { label: "Laporan Harian", href: "/kasir/laporan-harian", icon: "receipt_long" },
+          { label: "Pengaturan POS", href: "/kasir/pengaturan", icon: "settings" },
+        ],
+      },
+    ],
+  },
 };
 
 export const adminMenu: NavGroup[] = DASHBOARD_NAV_CONFIG.admin.groups;
 export const pemilikMenu: NavGroup[] = DASHBOARD_NAV_CONFIG.pemilik.groups;
 export const gudangMenu: NavGroup[] = DASHBOARD_NAV_CONFIG.gudang.groups;
 export const pemasokMenu: NavGroup[] = DASHBOARD_NAV_CONFIG.pemasok.groups;
+export const kasirMenu: NavGroup[] = DASHBOARD_NAV_CONFIG.kasir.groups;
