@@ -1,51 +1,119 @@
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
-from typing import List, Optional
 from datetime import datetime
 
-class PredictionRequest(BaseModel):
-    business_id: str = Field(..., description="Business UUID")
-    product_ids: Optional[List[str]] = Field(None, description="Specific product IDs to predict (None = all)")
-    horizon_days: int = Field(30, ge=1, le=90, description="Prediction horizon in days")
-    include_supplier_alert: bool = Field(True, description="Include supplier risk alerts")
 
-class DailyForecastItem(BaseModel):
-    date: str
-    predicted_qty: float
+# Health check
+class HealthResponse(BaseModel):
+    status: str = "healthy"
+    service: str = "ml-service"
+    version: str = "1.0.0"
+    timestamp: datetime = Field(default_factory=datetime.now)
+    models_loaded: Dict[str, bool] = {}
 
-class ProductPrediction(BaseModel):
+
+# Stock Prediction
+class StockPredictionRequest(BaseModel):
     product_id: str
-    product_name: str
     category: str
-    daily_forecast: List[DailyForecastItem]
-    total_predicted: float
-    current_stock: float
-    min_stock: float
-    days_until_stockout: float
-    recommended_po_qty: float
-    confidence: float
+    current_stock: int
+    min_stock: int
+    supplier_id: str
+    supplier_reliability: float = Field(ge=0, le=1)
+    lead_time_days: int
+    days_since_last_order: int
+    prediction_horizon_days: int = Field(default=7, ge=1, le=30)
 
-class SupplierAlert(BaseModel):
+
+class StockPredictionResponse(BaseModel):
+    product_id: str
+    predicted_demand: int
+    prediction_horizon_days: int
+    confidence_score: float = Field(ge=0, le=1)
+    recommended_reorder_point: int
+    recommended_order_quantity: int
+    risk_level: str  # low, medium, high, critical
+    generated_at: datetime = Field(default_factory=datetime.now)
+
+
+class BatchStockPredictionRequest(BaseModel):
+    predictions: List[StockPredictionRequest]
+
+
+class BatchStockPredictionResponse(BaseModel):
+    predictions: List[StockPredictionResponse]
+    total_products: int
+    high_risk_count: int
+    critical_risk_count: int
+
+
+# Supplier Alerts
+class SupplierAlertRequest(BaseModel):
     supplier_id: str
     supplier_name: str
-    supplier_category: str
-    items_at_risk: List[str]
-    risk_level: str
-    reliability: float
+    category: str
+    current_stock: int
+    min_stock: int
+    supplier_reliability: float = Field(ge=0, le=1)
     lead_time_days: int
+    days_since_last_order: int
+    on_time_delivery_rate: float = Field(ge=0, le=1)
 
-class PredictionResponse(BaseModel):
-    predictions: List[ProductPrediction]
-    supplier_alerts: List[SupplierAlert]
-    generated_at: datetime
-    horizon_days: int
 
-class HealthResponse(BaseModel):
+class SupplierAlertResponse(BaseModel):
+    supplier_id: str
+    supplier_name: str
+    risk_score: float = Field(ge=0, le=1)
+    risk_level: str  # low, medium, high, critical
+    alert_type: str  # stockout_risk, delivery_delay, reliability_drop
+    recommended_action: str
+    estimated_days_to_stockout: Optional[int] = None
+    generated_at: datetime = Field(default_factory=datetime.now)
+
+
+class BatchSupplierAlertRequest(BaseModel):
+    alerts: List[SupplierAlertRequest]
+
+
+class BatchSupplierAlertResponse(BaseModel):
+    alerts: List[SupplierAlertResponse]
+    total_suppliers: int
+    high_risk_count: int
+    critical_risk_count: int
+
+
+# Products
+class ProductInfo(BaseModel):
+    product_id: str
+    name: str
+    category: str
+    price: float
+    current_stock: int
+    min_stock: int
+    supplier_id: str
+
+
+class ProductsResponse(BaseModel):
+    products: List[ProductInfo]
+    total: int
+
+
+# Training
+class TrainRequest(BaseModel):
+    n_samples: int = Field(default=2000, ge=100, le=10000)
+    retrain: bool = False
+
+
+class TrainResponse(BaseModel):
     status: str
-    models_loaded: int
-    version: str
+    message: str
+    metrics: Dict[str, Any]
+    training_time_seconds: float
 
-class TrainingResponse(BaseModel):
-    status: str
-    products_trained: int
-    results: dict
-    trained_at: datetime
+
+# Error responses
+class ErrorResponse(BaseModel):
+    error: str
+    message: str
+    details: Optional[Dict[str, Any]] = None
+    timestamp: datetime = Field(default_factory=datetime.now)

@@ -27,3 +27,13 @@ npm-debug.log*
 .vscode/
 .idea/
 .DS_Store
+
+# Python / ML service artifacts
+**/__pycache__/
+**/*.pyc
+backend/ml-service/data/*.csv
+backend/ml-service/models/saved/
+backend/ml-service/models/*.pkl
+
+# Scratch
+frontend/test.txt

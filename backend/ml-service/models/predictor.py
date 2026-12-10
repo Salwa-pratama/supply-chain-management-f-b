@@ -1,323 +1,354 @@
+import os
+import joblib
 import pandas as pd
 import numpy as np
-import joblib
-import os
+import random
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Tuple
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+import warnings
+warnings.filterwarnings("ignore")
+
 from config import config
 
+
 class StockPredictor:
+    """ML model for predicting stock demand."""
+    
     def __init__(self):
-        self.models = {}
-        self.model_dir = config.MODEL_DIR
-        os.makedirs(self.model_dir, exist_ok=True)
-    
-    def prepare_features(self, df: pd.DataFrame, product_id: str) -> pd.DataFrame:
-        """Prepare features for a single product"""
-        product_df = df[df['product_id'] == product_id].copy()
-        product_df = product_df.sort_values('date')
-        product_df['date'] = pd.to_datetime(product_df['date'])
+        self.model = None
+        self.scaler = StandardScaler()
+        self.label_encoders = {}
+        self.feature_columns = []
+        self.is_trained = False
         
-        # Time-based features
-        product_df['day_of_week'] = product_df['date'].dt.dayofweek
-        product_df['day_of_month'] = product_df['date'].dt.day
-        product_df['month'] = product_df['date'].dt.month
-        product_df['quarter'] = product_df['date'].dt.quarter
-        product_df['is_weekend'] = product_df['is_weekend'].astype(int)
-        product_df['is_ramadhan'] = product_df['is_ramadhan'].astype(int)
-        product_df['is_rainy'] = product_df['is_rainy'].astype(int)
+    def prepare_features(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Prepare features for training/prediction."""
+        df = df.copy()
         
-        # Lag features (previous days sales)
-        for lag in [1, 2, 3, 7, 14, 30]:
-            product_df[f'lag_{lag}'] = product_df['quantity_sold'].shift(lag)
-        
-        # Rolling statistics
-        for window in [7, 14, 30]:
-            product_df[f'rolling_mean_{window}'] = product_df['quantity_sold'].rolling(window=window, min_periods=1).mean()
-            product_df[f'rolling_std_{window}'] = product_df['quantity_sold'].rolling(window=window, min_periods=1).std()
-            product_df[f'rolling_max_{window}'] = product_df['quantity_sold'].rolling(window=window, min_periods=1).max()
-            product_df[f'rolling_min_{window}'] = product_df['quantity_sold'].rolling(window=window, min_periods=1).min()
-        
-        # Expanding features
-        product_df['expanding_mean'] = product_df['quantity_sold'].expanding().mean()
-        product_df['expanding_std'] = product_df['quantity_sold'].expanding().std()
-        
-        # Trend features
-        product_df['trend_7'] = product_df['quantity_sold'].rolling(7).apply(
-            lambda x: np.polyfit(range(len(x)), x, 1)[0] if len(x) == 7 else 0, raw=True
-        )
-        
-        # Fill NaN values
-        product_df = product_df.fillna(method='bfill').fillna(0)
-        
-        return product_df
-    
-    def train_lightgbm(self, df: pd.DataFrame, product_id: str) -> Any:
-        """Train LightGBM model for a product"""
-        try:
-            import lightgbm as lgb
-        except ImportError:
-            print("LightGBM not available, using fallback")
-            return self.train_fallback(df, product_id)
-        
-        product_df = self.prepare_features(df, product_id)
-        
-        if len(product_df) < config.MIN_HISTORY_DAYS:
-            return self.train_fallback(df, product_id)
-        
-        # Features and target
-        feature_cols = [c for c in product_df.columns if c not in [
-            'date', 'product_id', 'product_name', 'category', 'quantity_sold', 
-            'unit_price', 'revenue'
-        ]]
-        
-        X = product_df[feature_cols]
-        y = product_df['quantity_sold']
-        
-        # Train-test split (last 30 days for validation)
-        split_idx = len(product_df) - 30
-        X_train, X_val = X.iloc[:split_idx], X.iloc[split_idx:]
-        y_train, y_val = y.iloc[:split_idx], y.iloc[split_idx:]
-        
-        # LightGBM dataset
-        train_data = lgb.Dataset(X_train, label=y_train)
-        val_data = lgb.Dataset(X_val, label=y_val, reference=train_data)
-        
-        params = {
-            'objective': 'poisson',
-            'metric': 'mae',
-            'boosting_type': 'gbdt',
-            'num_leaves': 31,
-            'learning_rate': 0.05,
-            'feature_fraction': 0.9,
-            'bagging_fraction': 0.8,
-            'bagging_freq': 5,
-            'verbose': -1,
-            'random_state': 42,
-        }
-        
-        model = lgb.train(
-            params,
-            train_data,
-            valid_sets=[val_data],
-            num_boost_round=200,
-            callbacks=[lgb.early_stopping(20), lgb.log_evaluation(0)]
-        )
-        
-        # Save model
-        model_path = os.path.join(self.model_dir, f"lgbm_{product_id}.txt")
-        model.save_model(model_path)
-        
-        return {'model': model, 'features': feature_cols, 'type': 'lightgbm'}
-    
-    def train_fallback(self, df: pd.DataFrame, product_id: str) -> Any:
-        """Fallback: Simple moving average + exponential smoothing"""
-        product_df = df[df['product_id'] == product_id].copy()
-        product_df = product_df.sort_values('date')
-        
-        if len(product_df) < 7:
-            # Not enough data, use global average
-            avg_sales = product_df['quantity_sold'].mean() if len(product_df) > 0 else 10
-            return {'type': 'naive', 'avg_sales': float(avg_sales)}
-        
-        # Exponential smoothing
-        alpha = 0.3
-        smoothed = product_df['quantity_sold'].ewm(alpha=alpha).mean().iloc[-1]
-        
-        # Weekly seasonal pattern
-        product_df['day_of_week'] = pd.to_datetime(product_df['date']).dt.dayofweek
-        weekly_pattern = product_df.groupby('day_of_week')['quantity_sold'].mean()
-        
-        return {
-            'type': 'exponential_smoothing',
-            'smoothed_value': float(smoothed),
-            'weekly_pattern': weekly_pattern.to_dict(),
-            'avg_sales': float(product_df['quantity_sold'].mean())
-        }
-    
-    def train_all_models(self, df: pd.DataFrame) -> Dict[str, Any]:
-        """Train models for all products"""
-        product_ids = df['product_id'].unique()
-        results = {}
-        
-        for product_id in product_ids:
-            try:
-                model = self.train_lightgbm(df, product_id)
-                self.models[product_id] = model
-                results[product_id] = {'status': 'success', 'model_type': model.get('type', 'lightgbm')}
-            except Exception as e:
-                print(f"Error training {product_id}: {e}")
-                model = self.train_fallback(df, product_id)
-                self.models[product_id] = model
-                results[product_id] = {'status': 'fallback', 'model_type': model.get('type', 'fallback')}
-        
-        return results
-    
-    def predict(self, df: pd.DataFrame, product_id: str, horizon_days: int = 30) -> Dict[str, Any]:
-        """Generate predictions for a product"""
-        if product_id not in self.models:
-            # Train on the fly
-            self.train_lightgbm(df, product_id)
-        
-        model = self.models[product_id]
-        product_df = df[df['product_id'] == product_id].copy()
-        product_df = product_df.sort_values('date')
-        
-        product_name = product_df['product_name'].iloc[0] if len(product_df) > 0 else product_id
-        category = product_df['category'].iloc[0] if len(product_df) > 0 else 'unknown'
-        unit_price = product_df['unit_price'].iloc[0] if len(product_df) > 0 else 0
-        
-        # Get current stock info (would come from backend)
-        current_stock = 100  # Placeholder
-        min_stock = 20
-        
-        if model['type'] == 'lightgbm':
-            return self._predict_lightgbm(df, product_id, model, horizon_days, product_name, category, unit_price, current_stock, min_stock)
-        else:
-            return self._predict_fallback(model, horizon_days, product_name, category, unit_price, current_stock, min_stock)
-    
-    def _predict_lightgbm(self, df: pd.DataFrame, product_id: str, model: Dict, horizon_days: int, 
-                          product_name: str, category: str, unit_price: float, 
-                          current_stock: float, min_stock: float) -> Dict[str, Any]:
-        """Generate predictions using LightGBM model"""
-        # Prepare future dates
-        last_date = pd.to_datetime(df[df['product_id'] == product_id]['date'].max())
-        future_dates = pd.date_range(start=last_date + timedelta(days=1), periods=horizon_days, freq='D')
-        
-        # Create future feature dataframe
-        future_df = pd.DataFrame({'date': future_dates})
-        future_df['product_id'] = product_id
-        future_df['product_name'] = product_name
-        future_df['category'] = category
-        future_df['is_weekend'] = future_df['date'].dt.dayofweek >= 5
-        future_df['is_ramadhan'] = future_df['date'].dt.month.isin(config.RAMADHAN_MONTHS)
-        future_df['is_rainy'] = future_df['date'].dt.month.isin(config.RAINY_SEASON_MONTHS)
-        
-        # We need historical data for lag features
-        hist_df = self.prepare_features(df, product_id)
-        last_row = hist_df.iloc[-1:].copy()
-        
-        predictions = []
-        for i, future_date in enumerate(future_dates):
-            # Update lag features
-            if i == 0:
-                # Use last known values
-                pred_row = last_row.copy()
+        # Encode categorical features
+        categorical_cols = ["category", "supplier_id"]
+        for col in categorical_cols:
+            if col not in self.label_encoders:
+                self.label_encoders[col] = LabelEncoder()
+                df[col] = self.label_encoders[col].fit_transform(df[col].astype(str))
             else:
-                # Use previous prediction
-                pred_row = pred_row.copy()
-            
-            pred_row['date'] = future_date
-            pred_row['day_of_week'] = future_date.dayofweek
-            pred_row['day_of_month'] = future_date.day
-            pred_row['month'] = future_date.month
-            pred_row['quarter'] = future_date.quarter
-            pred_row['is_weekend'] = int(future_date.dayofweek >= 5)
-            pred_row['is_ramadhan'] = int(future_date.month in config.RAMADHAN_MONTHS)
-            pred_row['is_rainy'] = int(future_date.month in config.RAINY_SEASON_MONTHS)
-            
-            # Update lags
-            if i == 0:
-                pred_row['lag_1'] = hist_df['quantity_sold'].iloc[-1]
-                pred_row['lag_2'] = hist_df['quantity_sold'].iloc[-2] if len(hist_df) > 1 else pred_row['lag_1']
-                pred_row['lag_3'] = hist_df['quantity_sold'].iloc[-3] if len(hist_df) > 2 else pred_row['lag_1']
-                pred_row['lag_7'] = hist_df['quantity_sold'].iloc[-7] if len(hist_df) > 7 else pred_row['lag_1']
-                pred_row['lag_14'] = hist_df['quantity_sold'].iloc[-14] if len(hist_df) > 14 else pred_row['lag_1']
-                pred_row['lag_30'] = hist_df['quantity_sold'].iloc[-30] if len(hist_df) > 30 else pred_row['lag_1']
-            else:
-                pred_row['lag_1'] = predictions[-1]
-            
-            # Predict
-            X_pred = pred_row[model['features']].fillna(0)
-            pred = max(0, model['model'].predict(X_pred)[0])
-            predictions.append(pred)
+                # Handle unseen categories
+                df[col] = df[col].apply(
+                    lambda x: self.label_encoders[col].transform([x])[0] 
+                    if x in self.label_encoders[col].classes_ else -1
+                )
         
-        daily_forecast = [
-            {'date': d.strftime('%Y-%m-%d'), 'predicted_qty': round(p, 2)}
-            for d, p in zip(future_dates, predictions)
+        # Feature engineering
+        df["stock_ratio"] = df["current_stock"] / (df["min_stock"] + 1)
+        df["demand_per_stock"] = df["demand"] / (df["current_stock"] + 1)
+        df["lead_time_reliability"] = df["lead_time_days"] * df["supplier_reliability"]
+        
+        # Select features
+        self.feature_columns = [
+            "day_of_week", "month", "category", "supplier_id",
+            "current_stock", "min_stock", "supplier_reliability",
+            "lead_time_days", "days_since_last_order",
+            "stock_ratio", "demand_per_stock", "lead_time_reliability"
         ]
         
-        total_needed = sum(predictions)
-        days_until_stockout = current_stock / (total_needed / horizon_days) if total_needed > 0 else 999
+        X = df[self.feature_columns].values
+        y = df["demand"].values
         
-        return {
-            'product_id': product_id,
-            'product_name': product_name,
-            'category': category,
-            'daily_forecast': daily_forecast,
-            'total_predicted': round(total_needed, 2),
-            'current_stock': current_stock,
-            'min_stock': min_stock,
-            'days_until_stockout': round(days_until_stockout, 1),
-            'recommended_po_qty': max(0, round(total_needed * 1.2 - current_stock, 0)),
-            'confidence': 0.85
-        }
+        return X, y
     
-    def _predict_fallback(self, model: Dict, horizon_days: int, product_name: str, 
-                          category: str, unit_price: float, current_stock: float, min_stock: float) -> Dict[str, Any]:
-        """Generate predictions using fallback model"""
-        if model['type'] == 'exponential_smoothing':
-            base_pred = model['smoothed_value']
-            weekly_pattern = model.get('weekly_pattern', {})
-        else:
-            base_pred = model['avg_sales']
-            weekly_pattern = {}
+    def train(self, df: pd.DataFrame) -> Dict:
+        """Train the stock prediction model."""
+        print("Preparing features...")
+        X, y = self.prepare_features(df)
         
-        future_dates = pd.date_range(start=datetime.now() + timedelta(days=1), periods=horizon_days, freq='D')
+        # Scale features
+        X_scaled = self.scaler.fit_transform(X)
         
-        predictions = []
-        for d in future_dates:
-            dow = d.dayofweek
-            seasonal_factor = weekly_pattern.get(dow, 1.0) / max(weekly_pattern.values()) if weekly_pattern else 1.0
-            pred = base_pred * seasonal_factor
-            # Add some noise
-            pred = max(0, pred + np.random.normal(0, base_pred * 0.1))
-            predictions.append(pred)
+        # Split data
+        X_train, X_test, y_train, y_test = train_test_split(
+            X_scaled, y, test_size=0.2, random_state=42
+        )
         
-        daily_forecast = [
-            {'date': d.strftime('%Y-%m-%d'), 'predicted_qty': round(p, 2)}
-            for d, p in zip(future_dates, predictions)
+        # Train model
+        print("Training Random Forest model...")
+        self.model = RandomForestRegressor(
+            n_estimators=100,
+            max_depth=10,
+            min_samples_split=5,
+            min_samples_leaf=2,
+            random_state=42,
+            n_jobs=-1
+        )
+        self.model.fit(X_train, y_train)
+        
+        # Evaluate
+        y_pred = self.model.predict(X_test)
+        mae = mean_absolute_error(y_test, y_pred)
+        mse = mean_squared_error(y_test, y_pred)
+        r2 = r2_score(y_test, y_pred)
+        
+        self.is_trained = True
+        
+        metrics = {
+            "mae": float(mae),
+            "mse": float(mse),
+            "rmse": float(np.sqrt(mse)),
+            "r2": float(r2),
+            "n_samples": len(df),
+            "feature_importance": dict(zip(self.feature_columns, self.model.feature_importances_.tolist()))
+        }
+        
+        print(f"Training complete - MAE: {mae:.2f}, RMSE: {np.sqrt(mse):.2f}, R2: {r2:.3f}")
+        return metrics
+    
+    def predict(self, df: pd.DataFrame) -> np.ndarray:
+        """Make predictions on new data."""
+        if not self.is_trained or self.model is None:
+            raise ValueError("Model not trained yet. Call train() first.")
+        
+        X, _ = self.prepare_features(df)
+        X_scaled = self.scaler.transform(X)
+        predictions = self.model.predict(X_scaled)
+        return np.maximum(predictions, 0)  # Ensure non-negative predictions
+    
+    def save(self, path: str = None):
+        """Save model to disk."""
+        if path is None:
+            path = os.path.join(config.MODEL_DIR, "stock_predictor.joblib")
+        
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        model_data = {
+            "model": self.model,
+            "scaler": self.scaler,
+            "label_encoders": self.label_encoders,
+            "feature_columns": self.feature_columns,
+            "is_trained": self.is_trained
+        }
+        joblib.dump(model_data, path)
+        print(f"Model saved to {path}")
+    
+    def load(self, path: str = None):
+        """Load model from disk."""
+        if path is None:
+            path = os.path.join(config.MODEL_DIR, "stock_predictor.joblib")
+        
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Model file not found: {path}")
+        
+        model_data = joblib.load(path)
+        self.model = model_data["model"]
+        self.scaler = model_data["scaler"]
+        self.label_encoders = model_data["label_encoders"]
+        self.feature_columns = model_data["feature_columns"]
+        self.is_trained = model_data["is_trained"]
+        print(f"Model loaded from {path}")
+
+
+class SupplierAlertModel:
+    """ML model for predicting supplier reliability issues."""
+    
+    def __init__(self):
+        self.model = None
+        self.scaler = StandardScaler()
+        self.label_encoders = {}
+        self.feature_columns = []
+        self.is_trained = False
+    
+    def prepare_features(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+        """Prepare features for supplier alert prediction."""
+        df = df.copy()
+        
+        # Encode categorical features
+        categorical_cols = ["category", "supplier_id"]
+        for col in categorical_cols:
+            if col not in self.label_encoders:
+                self.label_encoders[col] = LabelEncoder()
+                df[col] = self.label_encoders[col].fit_transform(df[col].astype(str))
+            else:
+                df[col] = df[col].apply(
+                    lambda x: self.label_encoders[col].transform([x])[0] 
+                    if x in self.label_encoders[col].classes_ else -1
+                )
+        
+        # Feature engineering for supplier alerts
+        df["stock_ratio"] = df["current_stock"] / (df["min_stock"] + 1)
+        df["delivery_risk"] = (1 - df["supplier_reliability"]) * df["lead_time_days"]
+        df["stockout_risk"] = (1 - df["stock_ratio"]) * (1 - df["on_time_delivery"])
+        
+        self.feature_columns = [
+            "day_of_week", "month", "category", "supplier_id",
+            "current_stock", "min_stock", "supplier_reliability",
+            "lead_time_days", "days_since_last_order",
+            "on_time_delivery", "stock_ratio", "delivery_risk", "stockout_risk"
         ]
         
-        total_needed = sum(predictions)
+        X = df[self.feature_columns].values
+        y = df["stockout"].values  # Binary classification: stockout risk
         
-        return {
-            'product_id': product_name.lower().replace(' ', '_'),
-            'product_name': product_name,
-            'category': category,
-            'daily_forecast': daily_forecast,
-            'total_predicted': round(total_needed, 2),
-            'current_stock': current_stock,
-            'min_stock': min_stock,
-            'days_until_stockout': round(current_stock / (total_needed / horizon_days), 1) if total_needed > 0 else 999,
-            'recommended_po_qty': max(0, round(total_needed * 1.2 - current_stock, 0)),
-            'confidence': 0.65
+        return X, y
+    
+    def train(self, df: pd.DataFrame) -> Dict:
+        """Train the supplier alert model."""
+        print("Preparing supplier alert features...")
+        X, y = self.prepare_features(df)
+        
+        # Scale features
+        X_scaled = self.scaler.fit_transform(X)
+        
+        # Split data
+        X_train, X_test, y_train, y_test = train_test_split(
+            X_scaled, y, test_size=0.2, random_state=42, stratify=y
+        )
+        
+        # Train Gradient Boosting for better classification
+        print("Training Gradient Boosting model for supplier alerts...")
+        self.model = GradientBoostingRegressor(
+            n_estimators=100,
+            max_depth=5,
+            learning_rate=0.1,
+            random_state=42
+        )
+        self.model.fit(X_train, y_train)
+        
+        # Evaluate
+        y_pred = self.model.predict(X_test)
+        y_pred_binary = (y_pred > 0.5).astype(int)
+        
+        from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+        accuracy = accuracy_score(y_test, y_pred_binary)
+        precision = precision_score(y_test, y_pred_binary, zero_division=0)
+        recall = recall_score(y_test, y_pred_binary, zero_division=0)
+        f1 = f1_score(y_test, y_pred_binary, zero_division=0)
+        
+        self.is_trained = True
+        
+        metrics = {
+            "accuracy": float(accuracy),
+            "precision": float(precision),
+            "recall": float(recall),
+            "f1_score": float(f1),
+            "n_samples": len(df),
+            "feature_importance": dict(zip(self.feature_columns, self.model.feature_importances_.tolist()))
         }
+        
+        print(f"Training complete - Accuracy: {accuracy:.3f}, Precision: {precision:.3f}, Recall: {recall:.3f}, F1: {f1:.3f}")
+        return metrics
+    
+    def predict_risk(self, df: pd.DataFrame) -> np.ndarray:
+        """Predict stockout risk probability (0-1)."""
+        if not self.is_trained or self.model is None:
+            raise ValueError("Model not trained yet. Call train() first.")
+        
+        X, _ = self.prepare_features(df)
+        X_scaled = self.scaler.transform(X)
+        predictions = self.model.predict(X_scaled)
+        return np.clip(predictions, 0, 1)
+    
+    def save(self, path: str = None):
+        """Save model to disk."""
+        if path is None:
+            path = os.path.join(config.MODEL_DIR, "supplier_alert_model.joblib")
+        
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        model_data = {
+            "model": self.model,
+            "scaler": self.scaler,
+            "label_encoders": self.label_encoders,
+            "feature_columns": self.feature_columns,
+            "is_trained": self.is_trained
+        }
+        joblib.dump(model_data, path)
+        print(f"Supplier alert model saved to {path}")
+    
+    def load(self, path: str = None):
+        """Load model from disk."""
+        if path is None:
+            path = os.path.join(config.MODEL_DIR, "supplier_alert_model.joblib")
+        
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Model file not found: {path}")
+        
+        model_data = joblib.load(path)
+        self.model = model_data["model"]
+        self.scaler = model_data["scaler"]
+        self.label_encoders = model_data["label_encoders"]
+        self.feature_columns = model_data["feature_columns"]
+        self.is_trained = model_data["is_trained"]
+        print(f"Supplier alert model loaded from {path}")
 
 
-def train_and_save_models():
-    """Main training function"""
-    from data.generator import save_dummy_data
+def train_models():
+    """Train both models using generated data."""
+    from data.generator import generate_dummy_sales_data, generate_supplier_stock_data
+    import pandas as pd
     
-    print("Generating dummy data...")
-    sales_df, _ = save_dummy_data()
+    print("Loading training data...")
+    sales_df = generate_dummy_sales_data()
+    supplier_df = generate_supplier_stock_data()
     
-    print("Training models...")
-    predictor = StockPredictor()
-    results = predictor.train_all_models(sales_df)
+    # Convert sales data to format expected by models
+    # We need: date, day_of_week, month, category, supplier_id, demand, current_stock, min_stock, 
+    # supplier_reliability, lead_time_days, days_since_last_order, on_time_delivery, stockout
+    df_rows = []
+    for _, row in sales_df.iterrows():
+        # Get a random supplier for this category
+        supplier_df_cat = supplier_df[supplier_df['supplier_category'] == row['category']]
+        if len(supplier_df_cat) > 0:
+            supplier_row = supplier_df_cat.sample(1).iloc[0]
+            supplier_id = supplier_row['supplier_id']
+            supplier_reliability = supplier_row['supplier_reliability']
+            lead_time_days = supplier_row['lead_time_days']
+        else:
+            supplier_id = "sup_default"
+            supplier_reliability = 0.9
+            lead_time_days = 3
+        
+        current_stock = random.randint(10, 200)
+        min_stock = random.randint(5, 50)
+        days_since_last_order = random.randint(1, 14)
+        on_time_delivery = 1 if random.random() < supplier_reliability else 0
+        stockout = 1 if current_stock <= min_stock * 0.2 else 0
+        
+        df_rows.append({
+            "date": row['date'],
+            "day_of_week": row['day_of_week'],
+            "month": row['month'],
+            "category": row['category'],
+            "supplier_id": supplier_id,
+            "demand": row['quantity_sold'],
+            "current_stock": current_stock,
+            "min_stock": min_stock,
+            "supplier_reliability": supplier_reliability,
+            "lead_time_days": lead_time_days,
+            "days_since_last_order": days_since_last_order,
+            "on_time_delivery": on_time_delivery,
+            "stockout": stockout,
+        })
     
-    print(f"Training complete. Results: {results}")
+    df = pd.DataFrame(df_rows)
     
-    # Save model metadata
-    metadata = {
-        'trained_at': datetime.now().isoformat(),
-        'products': list(results.keys()),
-        'results': results
+    # Train stock predictor
+    print("\n=== Training Stock Predictor ===")
+    stock_predictor = StockPredictor()
+    stock_metrics = stock_predictor.train(df)
+    stock_predictor.save()
+    
+    # Train supplier alert model
+    print("\n=== Training Supplier Alert Model ===")
+    supplier_model = SupplierAlertModel()
+    supplier_metrics = supplier_model.train(df)
+    supplier_model.save()
+    
+    print("\n=== All models trained successfully! ===")
+    return {
+        "stock_predictor": stock_metrics,
+        "supplier_alert": supplier_metrics
     }
-    joblib.dump(metadata, os.path.join(config.MODEL_DIR, 'metadata.pkl'))
-    
-    return predictor, results
 
 
 if __name__ == "__main__":
-    train_and_save_models()
+    train_models()

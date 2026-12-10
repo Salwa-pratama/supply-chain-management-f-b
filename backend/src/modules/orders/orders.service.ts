@@ -7,6 +7,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { BusinessService } from "../business/business.service";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import { OrderStatus } from "./dto/update-order-status.dto";
+import { PaymentService } from "../payment/payment.service";
 
 /**
  * Transisi status yang diizinkan agar antrean kitchen tetap konsisten.
@@ -41,7 +42,8 @@ const ORDER_INCLUDE = {
 export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly businessService: BusinessService
+    private readonly businessService: BusinessService,
+    private readonly paymentService: PaymentService
   ) {}
 
   async findAll(userId: string) {
@@ -348,5 +350,159 @@ export class OrdersService {
         edc: edcCount,
       },
     };
+  }
+
+  /**
+   * Handle payment success - update order status and process inventory deduction
+   * Called when Midtrans webhook confirms successful payment
+   */
+  async handlePaymentSuccess(orderId: string, paymentData: {
+    midtransTransactionId: string;
+    midtransOrderId: string;
+    paymentMethod: string;
+    paidAmount: number;
+  }, userId: string) {
+    const businessId = await this.businessService.getBusinessForUser(userId);
+
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, businessId },
+      include: { orderItems: true },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Pesanan ${orderId} tidak ditemukan.`);
+    }
+
+    if (order.paymentStatus === "success") {
+      // Already processed
+      return this.findOne(orderId, userId);
+    }
+
+    // If order was pending, we need to process inventory deduction
+    if (order.status === "pending") {
+      return this.prisma.$transaction(async (tx) => {
+        // 1. Process inventory deduction (same logic as paid status)
+        const usageMap = new Map<
+          string,
+          { ingredientName: string; unit: string; currentStock: number; usage: number }
+        >();
+
+        for (const item of order.orderItems) {
+          const recipes = await tx.productIngredient.findMany({
+            where: { productId: item.productId, product: { businessId } },
+            include: { ingredient: true },
+          });
+
+          for (const recipe of recipes) {
+            const usage = Number(recipe.qtyPerUnit) * item.quantity;
+            if (usage <= 0) continue;
+
+            const existing = usageMap.get(recipe.ingredientId);
+            if (existing) {
+              existing.usage += usage;
+            } else {
+              usageMap.set(recipe.ingredientId, {
+                ingredientName: recipe.ingredient.name,
+                unit: recipe.ingredient.unit,
+                currentStock: Number(recipe.ingredient.stock),
+                usage,
+              });
+            }
+          }
+        }
+
+        for (const [ingredientId, entry] of usageMap.entries()) {
+          if (entry.currentStock < entry.usage) {
+            throw new BadRequestException(
+              `Stok bahan baku "${entry.ingredientName}" tidak mencukupi (tersedia ${entry.currentStock} ${entry.unit}, dibutuhkan ${entry.usage} ${entry.unit}).`
+            );
+          }
+
+          await tx.ingredient.update({
+            where: { id: ingredientId },
+            data: {
+              stock: {
+                decrement: entry.usage,
+              },
+            },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              ingredientId,
+              createdById: userId,
+              type: "out",
+              qty: entry.usage,
+              referenceId: `ORDER: ${order.id.slice(0, 8)}`,
+            },
+          });
+        }
+
+        // 2. Update order with payment info and status
+        const updatedOrder = await tx.order.update({
+          where: { id: orderId },
+          data: {
+            status: "paid",
+            paymentStatus: "success",
+            paymentMethod: paymentData.paymentMethod,
+            paidAmount: paymentData.paidAmount,
+            midtransOrderId: paymentData.midtransOrderId,
+            midtransTransactionId: paymentData.midtransTransactionId,
+          },
+        });
+
+        return tx.order.findUnique({
+          where: { id: orderId },
+          include: ORDER_INCLUDE,
+        });
+      });
+    }
+
+    // If order is already paid/preparing/completed, just update payment info
+    return this.prisma.$transaction(async (tx) => {
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: "success",
+          paymentMethod: paymentData.paymentMethod,
+          paidAmount: paymentData.paidAmount,
+          midtransOrderId: paymentData.midtransOrderId,
+          midtransTransactionId: paymentData.midtransTransactionId,
+        },
+      });
+
+      return tx.order.findUnique({
+        where: { id: orderId },
+        include: ORDER_INCLUDE,
+      });
+    });
+  }
+
+  /**
+   * Handle payment failure - update order payment status
+   */
+  async handlePaymentFailure(orderId: string, paymentData: {
+    midtransTransactionId: string;
+    midtransOrderId: string;
+    failureReason?: string;
+  }, userId: string) {
+    const businessId = await this.businessService.getBusinessForUser(userId);
+
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, businessId },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Pesanan ${orderId} tidak ditemukan.`);
+    }
+
+    return this.prisma.order.update({
+      where: { id: orderId },
+      data: {
+        paymentStatus: "failed",
+        midtransOrderId: paymentData.midtransOrderId,
+        midtransTransactionId: paymentData.midtransTransactionId,
+      },
+    });
   }
 }

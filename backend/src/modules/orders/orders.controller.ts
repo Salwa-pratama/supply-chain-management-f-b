@@ -15,6 +15,19 @@ import { OrdersService } from "./orders.service";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import { UpdateOrderStatusDto } from "./dto/update-order-status.dto";
 
+export class PaymentSuccessDto {
+  midtransTransactionId!: string;
+  midtransOrderId!: string;
+  paymentMethod!: string;
+  paidAmount!: number;
+}
+
+export class PaymentFailureDto {
+  midtransTransactionId!: string;
+  midtransOrderId!: string;
+  failureReason?: string;
+}
+
 @ApiTags("Orders")
 @Controller("orders")
 @UseGuards(JwtAuthGuard)
@@ -64,5 +77,27 @@ export class OrdersController {
   ) {
     const data = await this.ordersService.create(dto, userId);
     return ServiceResponse.success("Transaksi penjualan berhasil dicatat", data);
+  }
+
+  @Post(":id/payment-success")
+  @ApiOperation({ summary: "Handle payment success callback" })
+  async handlePaymentSuccess(
+    @Param("id") id: string,
+    @Body() dto: PaymentSuccessDto,
+    @CurrentUser("id") userId: string
+  ) {
+    const data = await this.ordersService.handlePaymentSuccess(id, dto, userId);
+    return ServiceResponse.success("Payment success processed", data);
+  }
+
+  @Post(":id/payment-failure")
+  @ApiOperation({ summary: "Handle payment failure callback" })
+  async handlePaymentFailure(
+    @Param("id") id: string,
+    @Body() dto: PaymentFailureDto,
+    @CurrentUser("id") userId: string
+  ) {
+    const data = await this.ordersService.handlePaymentFailure(id, dto, userId);
+    return ServiceResponse.success("Payment failure processed", data);
   }
 }

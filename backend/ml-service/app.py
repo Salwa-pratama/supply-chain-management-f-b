@@ -1,55 +1,72 @@
 from flask import Flask
 from flask_cors import CORS
 import os
-from config import config
-from api.routes import ml_bp
+import logging
 
-def create_app():
+from config import config
+from api.routes import api_bp
+
+
+def create_app() -> Flask:
+    """Create and configure Flask application."""
     app = Flask(__name__)
     
     # Configuration
-    app.config['DATA_DIR'] = config.DATA_DIR
-    app.config['MODEL_DIR'] = config.MODEL_DIR
-    app.config['API_KEY'] = config.API_KEY
+    app.config["DEBUG"] = config.FLASK_DEBUG
+    app.config["ENV"] = config.FLASK_ENV
     
-    # CORS
-    CORS(app, origins=['*'])
+    # Enable CORS
+    CORS(app, origins=["*"])
+    
+    # Setup logging
+    if not app.debug:
+        logging.basicConfig(level=logging.INFO)
     
     # Register blueprints
-    app.register_blueprint(ml_bp)
+    app.register_blueprint(api_bp)
     
-    # Ensure directories exist
-    os.makedirs(config.DATA_DIR, exist_ok=True)
-    os.makedirs(config.MODEL_DIR, exist_ok=True)
-    
-    @app.route('/', methods=['GET'])
+    # Root endpoint
+    @app.route("/", methods=["GET"])
     def index():
-        return jsonify({
-            'service': 'SCM F&B ML Stock Prediction Service',
-            'version': '1.0.0',
-            'endpoints': {
-                'health': '/api/v1/ml/health',
-                'predict': '/api/v1/ml/predict (POST)',
-                'predict_single': '/api/v1/ml/predict/<product_id> (GET)',
-                'supplier_alerts': '/api/v1/ml/suppliers/alerts (GET)',
-                'train': '/api/v1/ml/train (POST)',
-                'regenerate_data': '/api/v1/ml/data/regenerate (POST)',
-                'products': '/api/v1/ml/products (GET)',
-                'model_info': '/api/v1/ml/model/info/<product_id> (GET)',
-            },
-            'auth': 'X-API-Key header required for all endpoints except /health'
-        })
+        return {
+            "service": "ML Service",
+            "version": "1.0.0",
+            "status": "running",
+            "endpoints": {
+                "health": "/api/v1/ml/health",
+                "predict": "/api/v1/ml/predict",
+                "predict_batch": "/api/v1/ml/predict/batch",
+                "supplier_alerts": "/api/v1/ml/supplier-alerts",
+                "supplier_alerts_batch": "/api/v1/ml/supplier-alerts/batch",
+                "products": "/api/v1/ml/products",
+                "train": "/api/v1/ml/train"
+            }
+        }
     
+    # Error handlers
     @app.errorhandler(404)
     def not_found(e):
-        return jsonify({'error': 'Endpoint not found'}), 404
+        return {"error": "Not Found", "message": "Endpoint not found"}, 404
     
     @app.errorhandler(500)
-    def server_error(e):
-        return jsonify({'error': 'Internal server error'}), 500
+    def internal_error(e):
+        app.logger.error(f"Internal server error: {e}")
+        return {"error": "Internal Server Error", "message": "An unexpected error occurred"}, 500
     
     return app
 
-if __name__ == '__main__':
-    app = create_app()
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    # Ensure model directory exists
+    os.makedirs(config.MODEL_DIR, exist_ok=True)
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    
+    print(f"Starting ML Service on {config.HOST}:{config.PORT}")
+    print(f"API Key: {config.API_KEY}")
+    print(f"Model directory: {config.MODEL_DIR}")
+    print(f"Data directory: {config.DATA_DIR}")
+    
     app.run(host=config.HOST, port=config.PORT, debug=config.FLASK_DEBUG)

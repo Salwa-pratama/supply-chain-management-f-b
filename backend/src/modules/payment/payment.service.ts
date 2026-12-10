@@ -1,245 +1,191 @@
-import { HttpService } from '@nestjs/axios';
-import { Injectable, Logger, BadRequestException, ConfigService } from '@nestjs/common';
-import { firstValueFrom } from 'rxjs';
-import * as crypto from 'crypto';
-import { PrismaService } from '../../database/prisma.service';
-import { OrdersService } from '../orders/orders.service';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import * as crypto from "crypto";
+import axios, { AxiosInstance } from "axios";
 
-export interface MidtransSnapResponse {
-  token: string;
-  redirect_url: string;
-}
-
-export interface MidtransNotification {
-  transaction_time: string;
-  transaction_status: string;
-  transaction_id: string;
-  status_message: string;
-  status_code: string;
-  signature_key: string;
-  payment_type: string;
-  order_id: string;
-  merchant_id: string;
-  gross_amount: string;
-  fraud_status: string;
-  currency: string;
-}
+import { CreatePaymentDto, SnapTransactionResponseDto } from "./dto/create-payment.dto";
+import { MidtransNotificationDto, PaymentStatusDto } from "./dto/notification.dto";
 
 @Injectable()
-export class PaymentService {
+export class PaymentService implements OnModuleInit {
   private readonly logger = new Logger(PaymentService.name);
+  private readonly isProduction: boolean;
   private readonly serverKey: string;
   private readonly clientKey: string;
-  private readonly isProduction: boolean;
-  private readonly midtransBaseUrl: string;
+  private readonly apiUrl: string;
+  private readonly snapUrl: string;
+  private httpClient: AxiosInstance;
 
-  constructor(
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
-    private readonly prisma: PrismaService,
-    private readonly ordersService: OrdersService,
-  ) {
-    this.serverKey = this.configService.get('MIDTRANS_SERVER_KEY') || '';
-    this.clientKey = this.configService.get('MIDTRANS_CLIENT_KEY') || '';
-    this.isProduction = this.configService.get('MIDTRANS_IS_PRODUCTION') === 'true';
-    this.midtransBaseUrl = this.isProduction
-      ? 'https://app.midtrans.com'
-      : 'https://app.sandbox.midtrans.com';
+  constructor(private readonly configService: ConfigService) {
+    this.isProduction = this.configService.get<string>("NODE_ENV") === "production";
+    this.serverKey = this.configService.get<string>("MIDTRANS_SERVER_KEY") || "";
+    this.clientKey = this.configService.get<string>("MIDTRANS_CLIENT_KEY") || "";
+    this.apiUrl = this.isProduction
+      ? "https://api.midtrans.com"
+      : "https://api.sandbox.midtrans.com";
+    this.snapUrl = this.isProduction
+      ? "https://app.midtrans.com/snap/v1/transactions"
+      : "https://app.sandbox.midtrans.com/snap/v1/transactions";
+
+    this.httpClient = axios.create({
+      baseURL: this.apiUrl,
+      timeout: 30000,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      auth: {
+        username: this.serverKey,
+        password: "",
+      },
+    });
   }
 
-  private getAuthHeader(): string {
-    const auth = Buffer.from(`${this.serverKey}:`).toString('base64');
-    return `Basic ${auth}`;
+  onModuleInit() {
+    if (!this.serverKey || !this.clientKey) {
+      this.logger.warn("Midtrans keys not configured. Payment module will not work properly.");
+    } else {
+      this.logger.log(`Payment service initialized (${this.isProduction ? "production" : "sandbox"})`);
+    }
   }
 
-  private verifySignature(notification: MidtransNotification): boolean {
-    const { order_id, status_code, gross_amount, signature_key } = notification;
-    const hash = crypto
-      .createHash('sha512')
-      .update(`${order_id}${status_code}${gross_amount}${this.serverKey}`)
-      .digest('hex');
-    return hash === signature_key;
+  private generateSignatureKey(orderId: string, statusCode: string, grossAmount: string): string {
+    const input = `${orderId}${statusCode}${grossAmount}${this.serverKey}`;
+    return crypto.createHash("sha512").update(input).digest("hex");
   }
 
-  async createSnapTransaction(
-    orderId: string,
-    amount: number,
-    customerDetails: { name: string; email: string; phone?: string },
-    orderDetails: { id: string; name: string; price: number; quantity: number }[],
-  ): Promise<MidtransSnapResponse> {
-    if (!this.serverKey) {
-      throw new BadRequestException('Midtrans server key not configured');
+  verifySignature(notification: MidtransNotificationDto): boolean {
+    const expectedSignature = this.generateSignatureKey(
+      notification.order_id,
+      notification.status_code,
+      notification.gross_amount
+    );
+    return expectedSignature === notification.signature_key;
+  }
+
+  async createSnapTransaction(dto: CreatePaymentDto): Promise<SnapTransactionResponseDto> {
+    if (!this.serverKey || !this.clientKey) {
+      throw new BadRequestException("Midtrans configuration is missing");
     }
 
-    const payload = {
+    const orderId = `ORDER-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    
+    const snapPayload = {
       transaction_details: {
         order_id: orderId,
-        gross_amount: Math.round(amount),
+        gross_amount: dto.grossAmount,
       },
       customer_details: {
-        first_name: customerDetails.name,
-        email: customerDetails.email,
-        phone: customerDetails.phone,
+        first_name: dto.customerName?.split(" ")[0] || "Customer",
+        last_name: dto.customerName?.split(" ").slice(1).join(" ") || "",
+        email: dto.customerEmail || "customer@example.com",
+        phone: dto.customerPhone || "",
       },
-      item_details: orderDetails.map(item => ({
-        id: item.id,
+      item_details: dto.items?.map((item) => ({
+        id: item.productId,
         price: item.price,
         quantity: item.quantity,
-        name: item.name,
-      })),
+        name: `Product ${item.productId}`,
+      })) || [],
       callbacks: {
-        finish: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/kasir/finish`,
-        error: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/kasir/error`,
-        pending: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/kasir/pending`,
+        finish: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/finish`,
+        error: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/error`,
+        pending: `${this.configService.get("FRONTEND_URL") || "http://localhost:3000"}/payment/pending`,
       },
       expiry: {
-        start_time: new Date().toISOString().replace('T', ' ').split('.')[0],
-        unit: 'minutes',
+        start_time: new Date().toISOString().replace("T", " ").split(".")[0],
+        unit: "minutes",
         duration: 30,
       },
     };
 
     try {
-      const response = await firstValueFrom(
-        this.httpService.post(
-          `${this.midtransBaseUrl}/snap/v1/transactions`,
-          payload,
-          {
-            headers: {
-              Authorization: this.getAuthHeader(),
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-          },
-        ),
-      );
-
+      const response = await this.httpClient.post("/v2/token", snapPayload);
+      
       return {
+        orderId: orderId,
+        redirectUrl: response.data.redirect_url,
         token: response.data.token,
-        redirect_url: response.data.redirect_url,
       };
     } catch (error) {
-      this.logger.error('Failed to create Midtrans Snap transaction', error);
-      throw new BadRequestException('Failed to create payment transaction');
+      const err = error as any;
+      this.logger.error(`Failed to create Snap transaction: ${err.message}`);
+      if (err.response?.data) {
+        throw new BadRequestException(
+          err.response.data.error_messages?.join(", ") || "Failed to create payment transaction"
+        );
+      }
+      throw new BadRequestException("Failed to create payment transaction");
     }
   }
 
-  async handleNotification(notification: MidtransNotification): Promise<void> {
+  async getTransactionStatus(orderId: string): Promise<PaymentStatusDto> {
+    try {
+      const response = await this.httpClient.get(`/v2/${orderId}/status`);
+      const data = response.data;
+      
+      return this.mapToPaymentStatus(data);
+    } catch (error) {
+      const err = error as Error;
+      this.logger.error(`Failed to get transaction status: ${err.message}`);
+      throw new BadRequestException("Failed to retrieve transaction status");
+    }
+  }
+
+  async handleNotification(notification: MidtransNotificationDto): Promise<PaymentStatusDto> {
     // Verify signature
     if (!this.verifySignature(notification)) {
-      this.logger.warn('Invalid Midtrans signature', { order_id: notification.order_id });
-      throw new BadRequestException('Invalid signature');
+      this.logger.warn(`Invalid signature for order ${notification.order_id}`);
+      throw new BadRequestException("Invalid signature");
     }
 
-    const { order_id, transaction_status, transaction_id, fraud_status, payment_type } = notification;
+    this.logger.log(`Received notification for order ${notification.order_id}: ${notification.transaction_status}`);
 
-    // Find order by midtransOrderId or orderId
-    const order = await this.prisma.order.findFirst({
-      where: {
-        OR: [
-          { midtransOrderId: order_id },
-          { id: order_id },
-        ],
-      },
-    });
-
-    if (!order) {
-      this.logger.warn('Order not found for Midtrans notification', { order_id });
-      return;
-    }
-
-    // Map Midtrans status to our payment status
-    let paymentStatus: string;
-    let orderStatus: string;
-
-    switch (transaction_status) {
-      case 'capture':
-      case 'settlement':
-        paymentStatus = 'success';
-        orderStatus = 'paid';
-        break;
-      case 'pending':
-        paymentStatus = 'pending';
-        orderStatus = 'pending';
-        break;
-      case 'deny':
-      case 'cancel':
-      case 'expire':
-        paymentStatus = 'failed';
-        orderStatus = 'cancelled';
-        break;
-      default:
-        paymentStatus = 'pending';
-        orderStatus = 'pending';
-    }
-
-    // Update order with payment info
-    await this.prisma.order.update({
-      where: { id: order.id },
-      data: {
-        midtransOrderId: order_id,
-        midtransTransactionId: transaction_id,
-        paymentStatus,
-        status: orderStatus,
-        paymentMethod: payment_type || order.paymentMethod,
-      },
-    });
-
-    // If payment successful and order was pending, deduct stock
-    if (paymentStatus === 'success' && order.status === 'pending') {
-      try {
-        await this.ordersService.updateStatus(order.id, 'paid', order.createdById || '');
-      } catch (error) {
-        this.logger.error('Failed to update order status after payment', error);
-      }
-    }
-
-    this.logger.log(`Payment updated for order ${order.id}: ${paymentStatus}`);
+    return this.mapToPaymentStatus(notification);
   }
 
-  async getPaymentStatus(orderId: string): Promise<{
-    paymentStatus: string;
-    midtransTransactionId: string | null;
-  }> {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-      select: { paymentStatus: true, midtransTransactionId: true },
-    });
-
-    if (!order) {
-      throw new BadRequestException('Order not found');
-    }
+  private mapToPaymentStatus(data: MidtransNotificationDto): PaymentStatusDto {
+    // Extract order ID from Midtrans order_id (format: ORDER-timestamp-random)
+    const orderId = data.order_id.startsWith("ORDER-") 
+      ? data.order_id 
+      : data.order_id;
 
     return {
-      paymentStatus: order.paymentStatus || 'pending',
-      midtransTransactionId: order.midtransTransactionId,
+      orderId,
+      transactionStatus: data.transaction_status,
+      fraudStatus: data.fraud_status,
+      midtransTransactionId: data.transaction_id,
+      grossAmount: parseInt(data.gross_amount, 10),
+      paymentType: data.payment_type,
+      transactionTime: data.transaction_time,
+      rawNotification: data,
     };
   }
 
-  async getClientKey(): Promise<string> {
-    return this.clientKey;
+  // Determine if payment is successful
+  isPaymentSuccessful(status: PaymentStatusDto): boolean {
+    return (
+      status.transactionStatus === "settlement" ||
+      status.transactionStatus === "capture"
+    ) && status.fraudStatus !== "deny";
   }
 
-  async getMidtransStatus(orderId: string): Promise<any> {
-    if (!this.serverKey) {
-      throw new BadRequestException('Midtrans server key not configured');
+  // Get payment status for order
+  getPaymentStatusFromTransaction(status: string, fraudStatus: string): string {
+    if (status === "settlement" || status === "capture") {
+      return fraudStatus === "deny" ? "failed" : "paid";
     }
-
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(
-          `${this.midtransBaseUrl}/v2/${orderId}/status`,
-          {
-            headers: {
-              Authorization: this.getAuthHeader(),
-            },
-          },
-        ),
-      );
-      return response.data;
-    } catch (error) {
-      this.logger.error('Failed to get Midtrans status', error);
-      throw new BadRequestException('Failed to get payment status');
+    if (status === "pending") {
+      return "pending";
     }
+    if (status === "deny" || status === "cancel" || status === "expire") {
+      return "failed";
+    }
+    return "pending";
   }
 }

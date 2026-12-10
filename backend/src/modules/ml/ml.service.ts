@@ -1,53 +1,60 @@
-import { HttpService } from '@nestjs/axios';
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
-import { BusinessService } from '../business/business.service';
-import { PrismaService } from '../../database/prisma.service';
+import {
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { HttpService } from "@nestjs/axios";
+import { firstValueFrom } from "rxjs";
+import { AxiosError } from "axios";
 
-export interface DailyForecast {
-  date: string;
-  predicted_qty: number;
-}
+import {
+  StockPredictionItemDto,
+  StockPredictionRequestDto,
+  StockPredictionResponseItemDto,
+  BatchStockPredictionResponseDto,
+} from "./dto/stock-prediction.dto";
+import {
+  SupplierAlertItemDto,
+  SupplierAlertRequestDto,
+  SupplierAlertResponseItemDto,
+  BatchSupplierAlertResponseDto,
+} from "./dto/supplier-alert.dto";
+import { ProductInfoDto, ProductsResponseDto } from "./dto/product.dto";
+import { PrismaService } from "../../database/prisma.service";
+import { BusinessService } from "../business/business.service";
 
-export interface ProductPrediction {
+export interface OwnerPredictionRow {
   product_id: string;
   product_name: string;
   category: string;
-  daily_forecast: DailyForecast[];
-  total_predicted: number;
+  unit: string;
   current_stock: number;
   min_stock: number;
-  days_until_stockout: number;
+  total_predicted: number;
+  prediction_horizon_days: number;
+  recommended_reorder_point: number;
   recommended_po_qty: number;
   confidence: number;
+  risk_level: string;
 }
 
-export interface SupplierAlert {
+export interface OwnerSupplierAlertRow {
   supplier_id: string;
   supplier_name: string;
-  supplier_category: string;
-  items_at_risk: string[];
+  category: string;
+  risk_score: number;
   risk_level: string;
-  reliability: number;
-  lead_time_days: number;
-}
-
-export interface PredictionResponse {
-  predictions: ProductPrediction[];
-  supplier_alerts: SupplierAlert[];
-  generated_at: string;
-  horizon_days: number;
-}
-
-export interface HealthResponse {
-  status: string;
-  models_loaded: number;
-  version: string;
+  alert_type: string;
+  recommended_action: string;
+  estimated_days_to_stockout?: number;
 }
 
 @Injectable()
-export class MlService {
+export class MlService implements OnModuleInit {
   private readonly logger = new Logger(MlService.name);
   private readonly mlServiceUrl: string;
   private readonly apiKey: string;
@@ -55,290 +62,365 @@ export class MlService {
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
-    private readonly businessService: BusinessService,
     private readonly prisma: PrismaService,
+    private readonly businessService: BusinessService
   ) {
-    this.mlServiceUrl = this.configService.get('ML_SERVICE_URL') || 'http://localhost:5001';
-    this.apiKey = this.configService.get('ML_SERVICE_API_KEY') || 'dev-api-key-change-in-production';
+    this.mlServiceUrl = this.configService.get<string>("ML_SERVICE_URL") || "http://localhost:5001";
+    this.apiKey = this.configService.get<string>("ML_SERVICE_API_KEY") || "dev-secret-key-change-in-production";
+  }
+
+  async onModuleInit() {
+    // Test connection to ML service on startup
+    try {
+      await this.healthCheck();
+      this.logger.log(`ML Service connected at ${this.mlServiceUrl}`);
+    } catch (error) {
+      const err = error as Error;
+      this.logger.warn(`ML Service not available at startup: ${err.message}`);
+    }
   }
 
   private getHeaders() {
     return {
-      'X-API-Key': this.apiKey,
-      'Content-Type': 'application/json',
+      "X-API-Key": this.apiKey,
+      "Content-Type": "application/json",
     };
   }
 
-  async healthCheck(): Promise<HealthResponse> {
+  private async handleError(error: unknown, context: string): Promise<never> {
+    if (error instanceof AxiosError) {
+      const status = error.response?.status || HttpStatus.INTERNAL_SERVER_ERROR;
+      const message = (error.response?.data as any)?.message || error.message;
+      this.logger.error(`${context}: ${message}`);
+      throw new HttpException(message, status);
+    }
+    const err = error as Error;
+    this.logger.error(`${context}: ${err.message}`);
+    throw new HttpException("Internal server error", HttpStatus.INTERNAL_SERVER_ERROR);
+  }
+
+  async healthCheck(): Promise<{ status: string; models_loaded: Record<string, boolean> }> {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.mlServiceUrl}/api/v1/ml/health`, {
           headers: this.getHeaders(),
-        }),
+          timeout: 5000,
+        })
       );
-      return response.data;
+      return (response as any).data;
     } catch (error) {
-      this.logger.error('ML Service health check failed', error);
-      return { status: 'unhealthy', models_loaded: 0, version: 'unknown' };
+      return this.handleError(error, "Health check failed");
     }
   }
 
-  async getStockPredictions(
-    userId: string,
-    horizonDays: number = 30,
-    productIds?: string[],
-  ): Promise<PredictionResponse> {
-    const businessId = await this.businessService.getBusinessForUser(userId);
-    
+  async predictStock(
+    dto: StockPredictionRequestDto
+  ): Promise<BatchStockPredictionResponseDto> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(
+          `${this.mlServiceUrl}/api/v1/ml/predict/batch`,
+          { predictions: dto.predictions },
+          { headers: this.getHeaders(), timeout: 10000 }
+        )
+      );
+      return (response as any).data;
+    } catch (error) {
+      return this.handleError(error, "Stock prediction failed");
+    }
+  }
+
+  async predictSingleStock(
+    dto: StockPredictionItemDto
+  ): Promise<StockPredictionResponseItemDto> {
     try {
       const response = await firstValueFrom(
         this.httpService.post(
           `${this.mlServiceUrl}/api/v1/ml/predict`,
-          {
-            business_id: businessId,
-            product_ids: productIds,
-            horizon_days: horizonDays,
-            include_supplier_alert: true,
-          },
-          { headers: this.getHeaders() },
-        ),
+          dto,
+          { headers: this.getHeaders(), timeout: 10000 }
+        )
       );
-      return response.data;
+      return (response as any).data;
     } catch (error) {
-      this.logger.error('Failed to get stock predictions from ML service', error);
-      // Fallback: generate basic predictions from database
-      return this.generateFallbackPredictions(businessId, horizonDays);
+      return this.handleError(error, "Single stock prediction failed");
     }
   }
 
-  async getSupplierAlerts(): Promise<SupplierAlert[]> {
+  async getSupplierAlerts(
+    dto: SupplierAlertRequestDto
+  ): Promise<BatchSupplierAlertResponseDto> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get(`${this.mlServiceUrl}/api/v1/ml/suppliers/alerts`, {
-          headers: this.getHeaders(),
-        }),
+        this.httpService.post(
+          `${this.mlServiceUrl}/api/v1/ml/supplier-alerts/batch`,
+          { alerts: dto.alerts },
+          { headers: this.getHeaders(), timeout: 10000 }
+        )
       );
-      return response.data.alerts || [];
+      return (response as any).data;
     } catch (error) {
-      this.logger.error('Failed to get supplier alerts from ML service', error);
-      return [];
+      return this.handleError(error, "Supplier alerts failed");
     }
   }
 
-  async getAvailableProducts(userId: string): Promise<Array<{
-    product_id: string;
-    product_name: string;
-    category: string;
-    avg_daily_sales: number;
-    unit_price: number;
-  }>> {
-    const businessId = await this.businessService.getBusinessForUser(userId);
-    
+  async getSingleSupplierAlert(
+    dto: SupplierAlertItemDto
+  ): Promise<SupplierAlertResponseItemDto> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(
+          `${this.mlServiceUrl}/api/v1/ml/supplier-alerts`,
+          dto,
+          { headers: this.getHeaders(), timeout: 10000 }
+        )
+      );
+      return (response as any).data;
+    } catch (error) {
+      return this.handleError(error, "Single supplier alert failed");
+    }
+  }
+
+  async getProducts(): Promise<ProductsResponseDto> {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${this.mlServiceUrl}/api/v1/ml/products`, {
           headers: this.getHeaders(),
-        }),
+          timeout: 5000,
+        })
       );
-      return response.data.products || [];
+      return (response as any).data;
     } catch (error) {
-      this.logger.error('Failed to get products from ML service', error);
-      // Fallback: get from database
-      const products = await this.prisma.product.findMany({
-        where: { businessId, isAvailable: true },
-        select: {
-          id: true,
-          name: true,
-          category: true,
-          price: true,
-        },
-      });
-      return products.map(p => ({
-        product_id: p.id,
-        product_name: p.name,
-        category: p.category || 'unknown',
-        avg_daily_sales: 0,
-        unit_price: Number(p.price),
-      }));
+      return this.handleError(error, "Get products failed");
     }
   }
 
-  async triggerTraining(): Promise<{ status: string; products_trained: number }> {
+  async trainModels(nSamples: number = 2000): Promise<{ status: string; metrics: any }> {
     try {
       const response = await firstValueFrom(
         this.httpService.post(
           `${this.mlServiceUrl}/api/v1/ml/train`,
-          {},
-          { headers: this.getHeaders() },
-        ),
+          { n_samples: nSamples, retrain: true },
+          { headers: this.getHeaders(), timeout: 120000 }
+        )
       );
-      return response.data;
+      return (response as any).data;
     } catch (error) {
-      this.logger.error('Failed to trigger ML training', error);
-      throw error;
+      return this.handleError(error, "Model training failed");
     }
   }
 
-  async regenerateDataAndTrain(): Promise<any> {
-    try {
-      const response = await firstValueFrom(
-        this.httpService.post(
-          `${this.mlServiceUrl}/api/v1/ml/data/regenerate`,
-          {},
-          { headers: this.getHeaders() },
-        ),
-      );
-      return response.data;
-    } catch (error) {
-      this.logger.error('Failed to regenerate data', error);
-      throw error;
-    }
-  }
+  /**
+   * Endpoint siap-pakai untuk dashboard Owner.
+   * Menarik seluruh bahan baku (ingredient) dari DB bisnis user, mengirimnya
+   * ke Flask ML service, lalu mengembalikan prediksi kebutuhan stok + alert
+   * pemasok dalam bentuk yang ramah frontend.
+   */
+  async getOwnerStockPredictions(
+    userId: string,
+    horizonDays: number = 30
+  ): Promise<{
+    predictions: OwnerPredictionRow[];
+    supplier_alerts: OwnerSupplierAlertRow[];
+    total_products: number;
+    high_risk_count: number;
+    critical_risk_count: number;
+    generated_at: string;
+    horizon_days: number;
+  }> {
+    const businessId = await this.businessService.getBusinessForUser(userId);
 
-  private async generateFallbackPredictions(
-    businessId: string,
-    horizonDays: number,
-  ): Promise<PredictionResponse> {
-    // Get products with BOM
-    const products = await this.prisma.product.findMany({
-      where: { businessId, isAvailable: true },
-      include: {
-        productIngredients: {
-          include: { ingredient: true },
-        },
-      },
-    });
-
-    // Get recent orders to calculate average daily sales
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - 30);
-
-    const recentOrders = await this.prisma.order.findMany({
-      where: {
-        businessId,
-        status: 'paid',
-        createdAt: { gte: startDate },
-      },
-      include: {
-        orderItems: {
-          include: { product: true },
-        },
-      },
-    });
-
-    // Calculate average daily sales per product
-    const productSales = new Map<string, number>();
-    for (const order of recentOrders) {
-      for (const item of order.orderItems) {
-        const current = productSales.get(item.productId) || 0;
-        productSales.set(item.productId, current + item.quantity);
-      }
-    }
-
-    const predictions: ProductPrediction[] = [];
-    for (const product of products) {
-      const avgDaily = (productSales.get(product.id) || 10) / 30;
-      
-      // Calculate ingredient-based stock
-      let minIngredientStock = 999999;
-      for (const pi of product.productIngredients) {
-        const availablePortions = Math.floor(
-          Number(pi.ingredient.stock) / Number(pi.qtyPerUnit)
-        );
-        minIngredientStock = Math.min(minIngredientStock, availablePortions);
-      }
-      
-      const currentStock = minIngredientStock === 999999 ? 100 : minIngredientStock;
-      const minStock = 20;
-      const totalPredicted = avgDaily * horizonDays;
-      const daysUntilStockout = avgDaily > 0 ? currentStock / avgDaily : 999;
-
-      const dailyForecast: DailyForecast[] = [];
-      for (let i = 1; i <= horizonDays; i++) {
-        const date = new Date();
-        date.setDate(date.getDate() + i);
-        dailyForecast.push({
-          date: date.toISOString().split('T')[0],
-          predicted_qty: Math.round(avgDaily * 100) / 100,
-        });
-      }
-
-      predictions.push({
-        product_id: product.id,
-        product_name: product.name,
-        category: product.category || 'unknown',
-        daily_forecast: dailyForecast,
-        total_predicted: Math.round(totalPredicted * 100) / 100,
-        current_stock: currentStock,
-        min_stock: minStock,
-        days_until_stockout: Math.round(daysUntilStockout * 10) / 10,
-        recommended_po_qty: Math.max(0, Math.round(totalPredicted * 1.2 - currentStock)),
-        confidence: 0.6,
-      });
-    }
-
-    // Get supplier alerts from database
-    const supplierAlerts = await this.getSupplierAlertsFromDb(businessId);
-
-    return {
-      predictions,
-      supplier_alerts: supplierAlerts,
-      generated_at: new Date().toISOString(),
-      horizon_days: horizonDays,
-    };
-  }
-
-  private async getSupplierAlertsFromDb(businessId: string): Promise<SupplierAlert[]> {
-    // Get ingredients with low stock and their preferred suppliers
-    const lowStockIngredients = await this.prisma.ingredient.findMany({
-      where: {
-        businessId,
-        stock: { lte: { minStock: { gt: 0 } } }, // This is pseudo-code, will fix below
-      },
-      include: {
-        preferredSupplier: true,
-      },
-    });
-
-    // Actually query for ingredients where stock <= minStock
     const ingredients = await this.prisma.ingredient.findMany({
       where: { businessId },
       include: { preferredSupplier: true },
     });
 
-    const alerts: SupplierAlert[] = [];
-    const supplierMap = new Map<string, SupplierAlert>();
-
-    for (const ing of ingredients) {
-      if (Number(ing.stock) <= Number(ing.minStock) && ing.preferredSupplier) {
-        const supplier = ing.preferredSupplier;
-        const key = supplier.id;
-        
-        if (!supplierMap.has(key)) {
-          supplierMap.set(key, {
-            supplier_id: supplier.id,
-            supplier_name: supplier.name,
-            supplier_category: supplier.category || 'unknown',
-            items_at_risk: [],
-            risk_level: 'critical',
-            reliability: 0.9,
-            lead_time_days: 3,
-          });
-        }
-        
-        const alert = supplierMap.get(key)!;
-        alert.items_at_risk.push(`${ing.name} (stok: ${ing.stock} ${ing.unit})`);
-        
-        // Upgrade risk level based on stock level
-        const stockRatio = Number(ing.stock) / Number(ing.minStock);
-        if (stockRatio <= 0.5) {
-          alert.risk_level = 'critical';
-        } else if (stockRatio <= 1.0) {
-          alert.risk_level = 'high';
-        }
-      }
+    if (ingredients.length === 0) {
+      return {
+        predictions: [],
+        supplier_alerts: [],
+        total_products: 0,
+        high_risk_count: 0,
+        critical_risk_count: 0,
+        generated_at: new Date().toISOString(),
+        horizon_days: horizonDays,
+      };
     }
 
-    return Array.from(supplierMap.values());
+    const items: StockPredictionItemDto[] = ingredients.map((ing, idx) => ({
+      productId: ing.id,
+      category: (ing.category || "bahan_baku").toLowerCase(),
+      currentStock: Math.max(0, Math.round(Number(ing.stock))),
+      minStock: Math.max(0, Math.round(Number(ing.minStock))),
+      supplierId: ing.preferredSupplierId || `SUP-UNKNOWN-${idx}`,
+      supplierReliability: 0.9,
+      leadTimeDays: 3,
+      daysSinceLastOrder: 5,
+      predictionHorizonDays: horizonDays,
+    }));
+
+    const toInt = (v: any, d = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.round(n) : d;
+    };
+
+    let flaskItems: StockPredictionResponseItemDto[] = [];
+    try {
+      const batch = await this.predictStock({ predictions: items });
+      flaskItems = batch.predictions || [];
+    } catch (e) {
+      this.logger.warn(`Owner prediction fallback to local heuristic: ${(e as Error).message}`);
+    }
+
+    const byId = new Map(ingredients.map((i) => [i.id, i]));
+
+    const predictions: OwnerPredictionRow[] = items.map((item, idx) => {
+      const ing = byId.get(item.productId)!;
+      const ml = flaskItems.find((f) => f.productId === item.productId);
+      const currentStock = item.currentStock;
+      const avgDaily = Math.max(1, item.minStock || 5);
+      const fallbackDemand = Math.round(avgDaily * horizonDays);
+      const totalPredicted = ml ? toInt(ml.predictedDemand) : fallbackDemand;
+      const recommendedPo =
+        ml
+          ? toInt(ml.recommendedOrderQuantity)
+          : Math.max(0, Math.round(totalPredicted * 1.2 - currentStock));
+      const daysToStockout =
+        totalPredicted > 0
+          ? Math.round((currentStock / (totalPredicted / horizonDays)) * 10) / 10
+          : 999;
+
+      let riskLevel = ml?.riskLevel || "low";
+      if (!ml) {
+        if (currentStock <= item.minStock) riskLevel = "critical";
+        else if (daysToStockout <= 7) riskLevel = "high";
+        else if (daysToStockout <= 14) riskLevel = "medium";
+      }
+
+      return {
+        product_id: item.productId,
+        product_name: ing.name,
+        category: ing.category || "bahan_baku",
+        unit: ing.unit,
+        current_stock: currentStock,
+        min_stock: item.minStock,
+        total_predicted: totalPredicted,
+        prediction_horizon_days: horizonDays,
+        recommended_reorder_point: ml ? toInt(ml.recommendedReorderPoint) : item.minStock,
+        recommended_po_qty: recommendedPo,
+        confidence: ml ? Number(ml.confidenceScore) || 0.7 : 0.6,
+        risk_level: riskLevel,
+      };
+    });
+
+    const supplierAlerts = await this.buildOwnerSupplierAlerts(ingredients);
+
+    return {
+      predictions: predictions.sort((a, b) => {
+        const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+        const diff = (rank[a.risk_level] ?? 4) - (rank[b.risk_level] ?? 4);
+        return diff !== 0 ? diff : b.recommended_po_qty - a.recommended_po_qty;
+      }),
+      supplier_alerts: supplierAlerts,
+      total_products: predictions.length,
+      high_risk_count: predictions.filter((p) => p.risk_level === "high").length,
+      critical_risk_count: predictions.filter((p) => p.risk_level === "critical").length,
+      generated_at: new Date().toISOString(),
+      horizon_days: horizonDays,
+    };
+  }
+
+  private async buildOwnerSupplierAlerts(
+    ingredients: Array<any>
+  ): Promise<OwnerSupplierAlertRow[]> {
+    const grouped = new Map<string, { name: string; category: string; items: string[]; minRatio: number }>();
+
+    for (const ing of ingredients) {
+      if (!ing.preferredSupplier) continue;
+      const sup = ing.preferredSupplier;
+      const entry: { name: string; category: string; items: string[]; minRatio: number } =
+        grouped.get(sup.id) || {
+          name: sup.name,
+          category: sup.category || "umum",
+          items: [] as string[],
+          minRatio: 1,
+        };
+      const minStock = Number(ing.minStock) || 0;
+      const stock = Number(ing.stock) || 0;
+      const ratio = minStock > 0 ? stock / minStock : 1;
+      if (ratio <= 1.5) {
+        entry.items.push(`${ing.name} (stok ${Math.round(stock)} ${ing.unit})`);
+        entry.minRatio = Math.min(entry.minRatio, ratio);
+      }
+      grouped.set(sup.id, entry);
+    }
+
+    const rows: OwnerSupplierAlertRow[] = [];
+    for (const [supplierId, entry] of grouped.entries()) {
+      if (entry.items.length === 0) continue;
+      const riskLevel = entry.minRatio <= 0.5 ? "critical" : entry.minRatio <= 1 ? "high" : "medium";
+      rows.push({
+        supplier_id: supplierId,
+        supplier_name: entry.name,
+        category: entry.category,
+        risk_score: Math.round((1 - Math.min(1, entry.minRatio)) * 100) / 100,
+        risk_level: riskLevel,
+        alert_type: "stockout_risk",
+        recommended_action:
+          riskLevel === "critical"
+            ? "Segera buat PO, stok bahan di bawah batas minimum."
+            : "Rencanakan PO dalam waktu dekat.",
+      });
+    }
+    return rows.sort((a, b) => (a.risk_level === "critical" ? -1 : 1));
+  }
+
+  // Helper method to convert internal product data to ML prediction format
+  mapProductToPredictionDto(product: {
+    id: string;
+    category: string;
+    stock: number;
+    minStock: number;
+    supplierId: string;
+    supplierReliability: number;
+    leadTimeDays: number;
+    daysSinceLastOrder: number;
+  }): StockPredictionItemDto {
+    return {
+      productId: product.id,
+      category: product.category,
+      currentStock: product.stock,
+      minStock: product.minStock,
+      supplierId: product.supplierId,
+      supplierReliability: product.supplierReliability,
+      leadTimeDays: product.leadTimeDays,
+      daysSinceLastOrder: product.daysSinceLastOrder,
+      predictionHorizonDays: 7,
+    };
+  }
+
+  // Helper method to convert internal supplier data to ML alert format
+  mapSupplierToAlertDto(supplier: {
+    id: string;
+    name: string;
+    category: string;
+    currentStock: number;
+    minStock: number;
+    reliability: number;
+    leadTimeDays: number;
+    daysSinceLastOrder: number;
+    onTimeDeliveryRate: number;
+  }): SupplierAlertItemDto {
+    return {
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      category: supplier.category,
+      currentStock: supplier.currentStock,
+      minStock: supplier.minStock,
+      supplierReliability: supplier.reliability,
+      leadTimeDays: supplier.leadTimeDays,
+      daysSinceLastOrder: supplier.daysSinceLastOrder,
+      onTimeDeliveryRate: supplier.onTimeDeliveryRate,
+    };
   }
 }

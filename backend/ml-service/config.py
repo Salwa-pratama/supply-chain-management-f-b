@@ -35,5 +35,9 @@ class Config:
     WEEKEND_BOOST = 1.3
     RAINY_SEASON_MONTHS = [11, 12, 1, 2]
     HOT_DRINK_RAINY_BOOST = 1.4
+    
+    # Supplier alert thresholds
+    LOW_STOCK_THRESHOLD = float(os.getenv('LOW_STOCK_THRESHOLD', 0.2))
+    CRITICAL_STOCK_THRESHOLD = float(os.getenv('CRITICAL_STOCK_THRESHOLD', 0.1))
 
 config = Config()
