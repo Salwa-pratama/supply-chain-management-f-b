@@ -15,8 +15,8 @@ interface RoleGuardProps {
   children: React.ReactNode;
 }
 
-// Nonaktifkan sementara proteksi role untuk tahap fiksasi & perancangan antarmuka
-const BYPASS_ROLE_GUARD = true;
+// Proteksi role aktif
+const BYPASS_ROLE_GUARD = false;
 
 export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   if (BYPASS_ROLE_GUARD) {
