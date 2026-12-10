@@ -55,6 +55,19 @@ def load_models():
     except Exception as e:
         current_app.logger.warning(f"Could not load supplier alert model: {e}")
         supplier_alert_model = None
+
+    # Auto-train bila model belum ada (first run / fresh container)
+    if stock_predictor is None or supplier_alert_model is None:
+        current_app.logger.warning("Model belum tersedia, melatih model baru...")
+        try:
+            train_models()
+            stock_predictor = StockPredictor()
+            stock_predictor.load()
+            supplier_alert_model = SupplierAlertModel()
+            supplier_alert_model.load()
+            current_app.logger.info("Model berhasil dilatih dan dimuat.")
+        except Exception as e:
+            current_app.logger.error(f"Auto-train gagal: {e}")
     
     # Load product data
     try:
@@ -78,6 +91,17 @@ def load_models():
     except Exception as e:
         current_app.logger.warning(f"Could not load products: {e}")
         products_df = pd.DataFrame()
+
+
+def compute_stock_risk(current_stock: float, min_stock: float) -> float:
+    """Risk score 0..1; stok di bawah minimum selalu minimal 'high'."""
+    safe_min = max(min_stock, 1)
+    stock_ratio = current_stock / safe_min
+    risk_score = max(0.0, 1.0 - stock_ratio)
+    if stock_ratio <= 1.0:
+        # Di bawah / sama dengan batas minimum: naikkan minimal ke 0.6 (high)
+        risk_score = max(risk_score, 0.6 + 0.35 * max(0.0, 1.0 - stock_ratio))
+    return min(1.0, risk_score)
 
 
 def get_risk_level(score: float) -> str:
@@ -155,8 +179,7 @@ def predict_stock():
         ).model_dump()), 500
     
     # Calculate risk level based on stock ratio
-    stock_ratio = data.current_stock / max(data.min_stock, 1)
-    risk_score = max(0, 1 - stock_ratio)
+    risk_score = compute_stock_risk(data.current_stock, data.min_stock)
     risk_level = get_risk_level(risk_score)
     
     # Calculate recommendations
@@ -222,8 +245,7 @@ def predict_stock_batch():
         except Exception:
             predicted_demand = 0
         
-        stock_ratio = req.current_stock / max(req.min_stock, 1)
-        risk_score = max(0, 1 - stock_ratio)
+        risk_score = compute_stock_risk(req.current_stock, req.min_stock)
         risk_level = get_risk_level(risk_score)
         
         if risk_level == "high":
