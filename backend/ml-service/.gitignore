@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Data & model hasil generate (dibuat ulang otomatis saat training)
+data/*.csv
+models/saved/
